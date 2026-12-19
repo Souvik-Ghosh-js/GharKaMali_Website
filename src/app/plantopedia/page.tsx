@@ -13,21 +13,21 @@ const IcImage = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none
 const IcLeaf = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>;
 const IcClock = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>;
 
-const TIPS = ['One leaf, filling most of the frame', 'Daylight, no flash, not blurry', 'Show the spots or damage clearly'];
+const TIPS = ['A close-up leaf or the whole plant', 'Daylight, no flash, not blurry', 'Show any spots, pests or damage clearly'];
 
 const STATUS_STYLE: Record<string, { bg: string; fg: string; label: string }> = {
   healthy: { bg: 'rgba(16,185,129,0.12)', fg: '#047857', label: 'Healthy' },
   diseased: { bg: 'rgba(220,38,38,0.10)', fg: '#b91c1c', label: 'Needs care' },
   uncertain: { bg: 'rgba(107,114,128,0.12)', fg: '#4b5563', label: 'Not sure' },
-  not_a_leaf: { bg: 'rgba(107,114,128,0.12)', fg: '#4b5563', label: 'No leaf found' },
+  not_a_leaf: { bg: 'rgba(107,114,128,0.12)', fg: '#4b5563', label: 'No plant found' },
 };
 
-// Phone photos are 3–8 MB; the model only needs 224 px. Shrinking to 1024 px
+// Phone photos are 3–8 MB; the server uses at most 1280 px. Shrinking here
 // makes the upload fast on mobile data and applies the camera's rotation.
 async function shrink(file: File): Promise<Blob> {
   try {
     const bmp = await createImageBitmap(file);
-    const s = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const s = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
     c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
@@ -56,7 +56,7 @@ function List({ title, items }: { title: string; items?: string[] }) {
 
 function ResultCard({ r, onReset }: { r: DiagnosisResult; onReset: () => void }) {
   const st = STATUS_STYLE[statusKey(r)];
-  const heading = r.status === 'not_a_leaf' ? 'No leaf found'
+  const heading = r.status === 'not_a_leaf' ? 'No plant found'
     : r.status === 'uncertain' ? 'We are not sure'
     : r.is_healthy ? 'Looks healthy' : (r.disease || r.title);
   const needsDoctor = r.status === 'uncertain' || (!r.is_healthy && r.status !== 'not_a_leaf');
@@ -68,7 +68,16 @@ function ResultCard({ r, onReset }: { r: DiagnosisResult; onReset: () => void })
         {r.type && r.type !== 'None' && r.status !== 'uncertain' && <span style={{ fontSize: '0.75rem', color: 'var(--sage)', fontWeight: 700 }}>{r.type}</span>}
       </div>
       <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.3rem,4vw,1.7rem)', fontWeight: 900, color: 'var(--forest)', margin: '0 0 4px' }}>{heading}</h3>
-      {r.crop && <p style={{ margin: 0, color: 'var(--earth)', fontWeight: 700, fontSize: '0.9rem' }}>{r.crop.name} · {r.crop.local}</p>}
+      {r.plant ? (
+        <p style={{ margin: 0, color: 'var(--earth)', fontWeight: 700, fontSize: '0.9rem' }}>
+          {r.plant.common_name}{r.plant.local_name && r.plant.local_name !== r.plant.common_name ? ` · ${r.plant.local_name}` : ''}
+          {r.plant.scientific_name && <span style={{ fontWeight: 500, fontStyle: 'italic', color: 'var(--sage)' }}> ({r.plant.scientific_name})</span>}
+        </p>
+      ) : r.plant_suggestions?.length ? (
+        <p style={{ margin: 0, color: 'var(--earth)', fontWeight: 700, fontSize: '0.9rem' }}>
+          Not sure which plant. Could be: {r.plant_suggestions.map(p => p.common_name).join(', ')}
+        </p>
+      ) : r.crop && <p style={{ margin: 0, color: 'var(--earth)', fontWeight: 700, fontSize: '0.9rem' }}>{r.crop.name} · {r.crop.local}</p>}
 
       {r.status !== 'not_a_leaf' && (
         <div style={{ marginTop: 14 }}>
@@ -87,9 +96,19 @@ function ResultCard({ r, onReset }: { r: DiagnosisResult; onReset: () => void })
       )}
       {r.note && <p style={{ marginTop: 10, padding: '10px 14px', background: 'rgba(201,168,76,0.1)', borderRadius: 12, fontSize: '0.85rem', color: 'var(--earth)', fontWeight: 600 }}>{r.note}</p>}
 
+      <List title="Do this first" items={r.treatment?.immediate} />
+      <List title="Why it happened" items={r.likely_causes} />
       <List title="Organic treatment" items={r.treatment?.organic} />
       <List title="Chemical treatment (follow the product label)" items={r.treatment?.chemical} />
       <List title={r.is_healthy ? 'Keep it healthy' : 'Prevention'} items={r.prevention} />
+      {r.care && (
+        <List title="How to care for it" items={[
+          r.care.watering && `Water: ${r.care.watering}`,
+          r.care.sunlight && `Light: ${r.care.sunlight}`,
+          r.care.soil && `Soil: ${r.care.soil}`,
+          r.care.fertilizer && `Feed: ${r.care.fertilizer}`,
+        ].filter(Boolean) as string[]} />
+      )}
 
       {!!r.top?.length && r.status !== 'diagnosed' && (
         <div style={{ marginTop: 18 }}>
@@ -103,12 +122,12 @@ function ResultCard({ r, onReset }: { r: DiagnosisResult; onReset: () => void })
       )}
 
       <div style={{ display: 'flex', gap: 12, marginTop: 24, flexWrap: 'wrap' }}>
-        <button onClick={onReset} className="btn" style={{ flex: 1, minWidth: 140, padding: '12px', background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 14, fontWeight: 700, color: 'var(--forest)', cursor: 'pointer' }}>Scan another leaf</button>
+        <button onClick={onReset} className="btn" style={{ flex: 1, minWidth: 140, padding: '12px', background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 14, fontWeight: 700, color: 'var(--forest)', cursor: 'pointer' }}>Scan another photo</button>
         {needsDoctor && (
           <Link href="/services/plant-doctor" className="btn btn-primary" style={{ flex: 1, minWidth: 140, padding: '12px', borderRadius: 14, fontWeight: 800, textAlign: 'center' }}>Book a Plant Doctor visit</Link>
         )}
       </div>
-      <p style={{ marginTop: 14, fontSize: '0.72rem', color: 'var(--text-faint)', lineHeight: 1.6 }}>AI suggestion from a leaf photo — not a lab test. For valuable plants or fast-spreading problems, get a gardener to check.</p>
+      <p style={{ marginTop: 14, fontSize: '0.72rem', color: 'var(--text-faint)', lineHeight: 1.6 }}>AI suggestion from a photo — not a lab test. For valuable plants or fast-spreading problems, get a gardener to check.</p>
     </div>
   );
 }
@@ -140,11 +159,11 @@ export default function PlantopediaPage() {
 
   const scan = async () => {
     if (!file) return;
-    if (!isAuthenticated) { toast.error('Please log in to scan a leaf'); return; }
+    if (!isAuthenticated) { toast.error('Please log in to scan a plant'); return; }
     setLoading(true);
     try {
       const form = new FormData();
-      form.append('image', await shrink(file), 'leaf.jpg');
+      form.append('image', await shrink(file), 'plant.jpg');
       if (crop) form.append('crop', crop);
       const gid = useAuth.getState().user?.geofence_id;
       if (gid) form.append('geofence_id', String(gid));
@@ -173,9 +192,9 @@ export default function PlantopediaPage() {
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
             <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#047857', textTransform: 'uppercase', letterSpacing: '0.16em' }}>AI Plant Doctor</span>
           </div>
-          <h1 className="display-1" style={{ color: 'var(--forest)', marginBottom: 14, letterSpacing: '-0.03em' }}>Scan a leaf, <span style={{ color: 'var(--earth)' }}>find the problem</span></h1>
+          <h1 className="display-1" style={{ color: 'var(--forest)', marginBottom: 14, letterSpacing: '-0.03em' }}>Scan your plant, <span style={{ color: 'var(--earth)' }}>find the problem</span></h1>
           <p style={{ fontSize: 'clamp(0.95rem,1.5vw,1.1rem)', color: 'var(--text-2)', maxWidth: 520, margin: '0 auto', lineHeight: 1.7 }}>
-            Take a photo of a sick leaf. Our AI spots the disease and tells you how to treat it — organic and chemical options.
+            Photograph a leaf or the whole plant. Our AI identifies the plant, spots diseases, pests and care problems, and tells you how to fix them — organic and chemical options.
           </p>
         </div>
 
@@ -188,7 +207,7 @@ export default function PlantopediaPage() {
               {chip('other', 'Other / flowering / indoor plant')}
             </div>
 
-            <div style={{ fontWeight: 800, color: 'var(--forest)', marginBottom: 10, fontSize: '0.95rem' }}>2. Photo of the leaf</div>
+            <div style={{ fontWeight: 800, color: 'var(--forest)', marginBottom: 10, fontSize: '0.95rem' }}>2. Photo of the plant or leaf</div>
             <div
               onClick={() => !preview && galleryRef.current?.click()}
               onDragOver={e => { e.preventDefault(); setDrag(true); }}
@@ -197,7 +216,7 @@ export default function PlantopediaPage() {
               style={{ border: `2px dashed ${drag ? 'var(--forest)' : 'var(--border-mid)'}`, borderRadius: 22, padding: preview ? 12 : '32px 20px', textAlign: 'center', cursor: preview ? 'default' : 'pointer', background: drag ? 'rgba(3,65,26,0.03)' : 'var(--bg-elevated)' }}
             >
               {preview ? (
-                <img src={preview} alt="Leaf to scan" style={{ maxHeight: 320, maxWidth: '100%', borderRadius: 14, objectFit: 'contain' }} />
+                <img src={preview} alt="Plant to scan" style={{ maxHeight: 320, maxWidth: '100%', borderRadius: 14, objectFit: 'contain' }} />
               ) : (
                 <>
                   <div style={{ color: 'var(--forest)', opacity: 0.6, display: 'flex', justifyContent: 'center', marginBottom: 10 }}><IcLeaf /></div>
@@ -223,7 +242,7 @@ export default function PlantopediaPage() {
                   <>
                     <button onClick={reset} disabled={loading} style={{ ...btn(false), flex: 1 }}>Change photo</button>
                     <button onClick={scan} disabled={loading} style={{ ...btn(true), flex: 2 }}>
-                      {loading ? <><span style={{ width: 16, height: 16, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', animation: 'spin 0.7s linear infinite' }} /> Scanning…</> : <><IcLeaf /> Scan leaf</>}
+                      {loading ? <><span style={{ width: 16, height: 16, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', animation: 'spin 0.7s linear infinite' }} /> Scanning…</> : <><IcLeaf /> Scan plant</>}
                     </button>
                   </>
                 )}
@@ -248,7 +267,7 @@ export default function PlantopediaPage() {
                       {h.image_url && <img src={h.image_url} alt={h.disease_name || h.plant_name} style={{ width: '100%', height: 150, objectFit: 'cover', display: 'block' }} />}
                       <div style={{ padding: 14 }}>
                         <span style={{ background: st.bg, color: st.fg, padding: '2px 10px', borderRadius: 99, fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase' }}>{st.label}</span>
-                        <div style={{ fontWeight: 800, color: 'var(--forest)', marginTop: 8 }}>{h.disease_name || (h.health_status === 'healthy' ? 'Healthy' : 'Leaf scan')}</div>
+                        <div style={{ fontWeight: 800, color: 'var(--forest)', marginTop: 8 }}>{h.disease_name || (h.health_status === 'healthy' ? 'Healthy' : 'Plant scan')}</div>
                         <div style={{ fontSize: '0.8rem', color: 'var(--sage)', marginTop: 2 }}>{h.plant_name} · {new Date(h.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>
                       </div>
                     </div>

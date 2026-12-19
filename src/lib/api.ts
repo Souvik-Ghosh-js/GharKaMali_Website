@@ -572,8 +572,18 @@ export const identifyPlant = (form: FormData) =>
 
 export const getPlantHistory = (type?: 'identify' | 'diagnose') => req(`/plants/history${type ? `?type=${type}` : ''}`);
 
-// Leaf disease scanner — on-server ML model (see backend ml/README.md)
+// Plant scanner — plant ID + health from a leaf or whole-plant photo, fully
+// offline on the server (see backend plantScan.service.js and ml/README.md)
 export type DiagnoseCrop = { key: string; name: string; local: string };
+export type ScannedPlant = {
+  common_name: string;
+  local_name?: string | null;
+  scientific_name?: string | null;
+  family?: string | null;
+  category?: string;
+  part_shown?: string;
+  confidence: number;
+};
 export type DiagnosisResult = {
   id?: number;
   image_url?: string;
@@ -588,14 +598,21 @@ export type DiagnosisResult = {
   symptoms?: string;
   note?: string | null;
   message?: string;
-  treatment?: { organic: string[]; chemical: string[] };
+  treatment?: { immediate?: string[]; organic: string[]; chemical: string[] } | null;
   prevention?: string[];
   confidence: number;
   top?: { label: string; crop: string; disease: string; confidence: number }[];
+  engine?: 'offline' | 'leaf_model';
+  plant?: ScannedPlant | null;
+  plant_suggestions?: ScannedPlant[];
+  care?: { watering?: string; sunlight?: string; soil?: string; fertilizer?: string };
+  likely_causes?: string[];
+  severity?: 'none' | 'mild' | 'moderate' | 'severe';
+  summary?: string;
 };
 export const getDiagnoseCrops = (): Promise<DiagnoseCrop[]> => req('/plants/crops', { auth: false });
 export const diagnosePlant = (form: FormData): Promise<DiagnosisResult> =>
-  req('/plants/diagnose', { method: 'POST', body: form, timeout: 60000 });
+  req('/plants/diagnose', { method: 'POST', body: form, timeout: 90000 });
 
 // ─── BLOGS ────────────────────────────────────────────────────────────────────
 export const getBlogs = (p?: any) => req(`/blogs${qs(p)}`, { auth: false });
