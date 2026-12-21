@@ -25,6 +25,8 @@ import { useLocation } from '@/store/location';
 import { getMonthlyOptions, quoteMonthlyPlan, subscribeMonthlyPlan, MonthlyOptions, MonthlyQuote, DateOverrides } from '@/lib/api';
 import { payWithRazorpay } from '@/lib/razorpay';
 import { v, firstError, sanitize } from '@/lib/validators';
+import { readHandoffPrefill, prefillAddrPatch, type HandoffPrefill } from '@/lib/handoffs';
+import { useHandoffs } from '@/store/handoffs';
 const AddressPicker = dynamic(() => import('@/components/AddressPicker'), { ssr: false });
 
 const WEEKDAYS = [
@@ -102,6 +104,17 @@ export default function MonthlyBookPage() {
   const availabilityRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
 
+  // ?handoff=<id> — a plan added on WhatsApp: prefill the address and plant
+  // tier, and mark the handoff booked once the plan is paid. Read from
+  // window.location so this page needs no Suspense boundary.
+  const [prefill, setPrefill] = useState<HandoffPrefill | null>(null);
+  useEffect(() => {
+    const p = readHandoffPrefill(new URLSearchParams(window.location.search));
+    if (!p) return;
+    setPrefill(p);
+    setAddrFields(f => ({ ...f, ...prefillAddrPatch(p) }));
+  }, []);
+
   useEffect(() => { if (globalZone && !zone) setZone(globalZone); }, [globalZone, zone]);
   useEffect(() => {
     if (globalLat && globalLng && addr.lat === 0 && addr.lng === 0) {
@@ -119,6 +132,13 @@ export default function MonthlyBookPage() {
   });
   const tiers = options?.tiers ?? [];
   const tier = tiers.find(t => t.plants === plants);
+
+  // Prefilled plant count → the smallest tier that covers it (none if too many).
+  useEffect(() => {
+    if (!prefill?.plants || plants || !tiers.length) return;
+    const fit = [...tiers].sort((a, b) => a.plants - b.plants).find(t => t.plants >= prefill.plants);
+    if (fit) setPlants(fit.plants);
+  }, [prefill, tiers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the selection valid when the tier changes (e.g. 50 plants has no
   // 2-visit option): drop a frequency the new tier doesn't offer.
@@ -246,7 +266,7 @@ export default function MonthlyBookPage() {
     }
     if (!isAuthenticated) {
       toast('Please log in to complete your booking', { icon: '🔐' });
-      router.push('/login?redirect=/book/monthly');
+      router.push(`/login?redirect=${encodeURIComponent(`/book/monthly${window.location.search}`)}`);
       return;
     }
     if (addr.lat === 0 || addr.lng === 0) { toast.error('Please pin your service location first'); setPickerOpen(true); return; }
@@ -277,6 +297,7 @@ export default function MonthlyBookPage() {
       });
       const pay = await payWithRazorpay({ type: 'subscription', subscription_id: res.subscription.id, use_wallet: useWallet });
       if (pay.ok) {
+        if (prefill?.handoffId) useHandoffs.getState().markBooked([prefill.handoffId]);
         toast.success('Monthly plan activated!');
         router.push('/subscriptions');
       } else {
@@ -319,6 +340,11 @@ export default function MonthlyBookPage() {
             <p style={{ color: 'var(--sage)', fontWeight: 400, fontSize: '0.95rem', lineHeight: 1.5 }}>
               Pick your plants, choose your visits — we handle the rest, every month.
             </p>
+            {prefill && (
+              <div style={{ display: 'inline-block', marginTop: 14, padding: '12px 14px', borderRadius: 12, fontSize: '0.82rem', fontWeight: 600, lineHeight: 1.5, background: 'rgba(22,163,74,0.08)', border: '1px solid rgba(22,163,74,0.3)', color: '#14532d' }}>
+                We filled in the details from your WhatsApp request. Please check them.
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

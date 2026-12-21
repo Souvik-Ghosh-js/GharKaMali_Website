@@ -860,6 +860,47 @@ export const getAvailableCoupons = (scope?: CouponScope, subtotal?: number) =>
   })}`);
 export const getTaglines = () => req('/taglines', { auth: false });
 
+// ─── CART HANDOFFS (items a partner, e.g. the WhatsApp bot, put in the cart) ──
+// Customers only (others get 403). Lists items still waiting for the signed-in
+// customer: status pending/claimed and not expired.
+export type HandoffAddress = {
+  flat_no?: string; building?: string; area?: string; landmark?: string;
+  city?: string; state?: string; pincode?: string; full?: string;
+};
+export type CartHandoff = {
+  id: number;
+  kind: 'service' | 'product' | 'plan';
+  status: 'pending' | 'claimed';
+  source: string;
+  name: string;
+  quantity: number;
+  notes: string | null;
+  created_at: string;
+  expires_at: string;
+  // kind = service (service_type is a /book?service= slug)
+  service_type?: string;
+  service_label?: string;
+  plant_count?: number | null;
+  preferred_date?: string | null;   // 'YYYY-MM-DD'
+  preferred_time?: string | null;
+  address?: HandoffAddress | null;
+  // kind = product
+  product?: {
+    id: number; name: string; slug: string; price: number; mrp: number; gst_rate: number;
+    image: string | null; in_stock: boolean; is_active: boolean;
+  } | null;
+  // kind = plan
+  plan_id?: number;
+  plan?: { id: number; name: string; price: number; plan_type: string } | null;
+};
+export const getCartHandoffs = (): Promise<CartHandoff[]> => req('/cart/handoffs');
+export const claimCartHandoff = (id: number) =>
+  req(`/cart/handoffs/${id}/claim`, { method: 'POST', body: JSON.stringify({ via: 'web' }), envelope: true });
+export const dismissCartHandoff = (id: number) =>
+  req(`/cart/handoffs/${id}/dismiss`, { method: 'POST', envelope: true });
+export const markCartHandoffBooked = (id: number) =>
+  req(`/cart/handoffs/${id}/booked`, { method: 'POST', envelope: true });
+
 // ─── BANNERS (homepage hero backgrounds, managed in the admin panel) ──────────
 export const getBanners = () => req('/banners?platform=website', { auth: false });
 

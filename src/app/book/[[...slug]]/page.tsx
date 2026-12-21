@@ -24,6 +24,8 @@ import { SHOP_ENABLED } from '@/lib/features';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation } from '@/store/location';
 import Spinner from '@/components/Spinner';
+import { readHandoffPrefill, prefillAddrPatch } from '@/lib/handoffs';
+import { useHandoffs } from '@/store/handoffs';
 const AddressPicker = dynamic(() => import('@/components/AddressPicker'), { ssr: false });
 
 // One-time booking (One-Time Booking FINAL + founder decisions D1–D4):
@@ -104,6 +106,11 @@ function BookFlow() {
   const legacyPlanId = params.get('plan') ? parseInt(params.get('plan')!) : 0;
   // /book?service=plant-pest-control preselects a standalone catalogue service.
   const serviceParam = params.get('service') || '';
+  // ?handoff=<id> — a visit added on WhatsApp; its details prefill the form
+  // (validated in readHandoffPrefill) and the handoff is marked booked once paid.
+  const [prefill] = useState(() => readHandoffPrefill(params));
+  const handoffId = prefill?.handoffId ?? 0;
+  const prefillAddr = { roomNo: '', building: '', area: '', city: '', state: 'Uttar Pradesh', pincode: '', ...prefillAddrPatch(prefill) };
 
   const { zone: globalZone, lat: globalLat, lng: globalLng, setCoords, setZone: setGlobalZone } = useLocation();
   const [activeStep, setActiveStep] = useState<number>(STEP.ADDRESS);
@@ -113,17 +120,19 @@ function BookFlow() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [addressMode, setAddressMode] = useState<'current' | 'other'>('current');
   const [form, setForm] = useState({
-    address: '', lat: 0, lng: 0,
+    address: Object.keys(prefillAddrPatch(prefill)).length ? [prefillAddr.roomNo, prefillAddr.building, prefillAddr.area, prefillAddr.city, prefillAddr.state, prefillAddr.pincode].filter(Boolean).join(', ') : '',
+    lat: 0, lng: 0,
     plan_id: legacyPlanId,
     service_type: '' as string,  // '' = one-time plant care (slab); else a catalogue service slug
-    plant_count: 0,               // set to the zone default once pricing loads
-    scheduled_date: '', scheduled_time: '09:00',
+    plant_count: prefill?.plants || 0, // else set to the zone default once pricing loads
+    scheduled_date: prefill?.date || '',
+    scheduled_time: prefill?.time && TIMES.includes(prefill.time) ? prefill.time : '09:00',
     vermicompost_kg: 0,
     addons: [] as { addon_id: number; quantity: number }[],
     products: [] as ProductPick[],
-    notes: '',
+    notes: prefill?.notes || '',
   });
-  const [addrFields, setAddrFields] = useState({ roomNo: '', building: '', area: '', city: '', state: 'Uttar Pradesh', pincode: '' });
+  const [addrFields, setAddrFields] = useState(prefillAddr);
   const [locality, setLocality] = useState('');   // picked when a pincode maps to several zones
   const [couponCode, setCouponCode] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState('');
@@ -200,9 +209,11 @@ function BookFlow() {
   // The paid pest treatment add-on is hidden when the standalone treatment itself is booked.
   const addons = addonsAll.filter(a => !(isCatalogue && standaloneAddonIds.has(a.id)));
 
-  // Default plant count once the zone table is known.
+  // Default plant count once the zone table is known (a prefilled count below
+  // the zone minimum is raised to it).
   useEffect(() => {
     if (pricing && form.plant_count === 0) setForm(f => ({ ...f, plant_count: pricing.default_plants || pricing.min_plants || 1 }));
+    else if (pricing && form.plant_count < (pricing.min_plants || 1)) setForm(f => ({ ...f, plant_count: pricing.min_plants || 1 }));
   }, [pricing]); // eslint-disable-line react-hooks/exhaustive-deps
   // ?service= preselect once the zone's services are known.
   useEffect(() => {
@@ -456,6 +467,7 @@ function BookFlow() {
     }
     const pay = await payWithRazorpay({ type: 'booking', booking_id: res.id, use_wallet: useWallet });
     if (pay.ok) {
+      if (handoffId) useHandoffs.getState().markBooked([handoffId]);
       toast.success('Booking confirmed & paid!');
       router.push(`/bookings/${res.id}`);
       return;
@@ -486,6 +498,8 @@ function BookFlow() {
         plan_type: 'ondemand',
         price: quote.total,
         notes: form.notes.trim() || undefined,
+        // Marked booked when the cart checks out.
+        ...(handoffId ? { handoff_id: handoffId } : {}),
       },
     });
   };
@@ -536,7 +550,7 @@ function BookFlow() {
             <p style={{ color: 'var(--text-2)', fontSize: '0.92rem', lineHeight: 1.7, marginBottom: 28, fontWeight: 500 }}>
               You need an account to book a visit. It only takes a minute to sign up — then you can track visits, manage bookings, and more.
             </p>
-            <a href={`/login?next=/book${typeof window !== 'undefined' ? encodeURIComponent(window.location.search) : ''}`}
+            <a href={`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/book')}`}
               style={{ display: 'block', width: '100%', padding: '15px', background: 'var(--forest)', color: '#fff', borderRadius: 14, fontWeight: 800, fontSize: '1rem', textDecoration: 'none', textAlign: 'center', boxShadow: '0 8px 24px rgba(3,65,26,0.2)', marginBottom: 12 }}>
               Log In to Continue
             </a>
@@ -575,6 +589,11 @@ function BookFlow() {
               <p style={{ color: 'var(--sage)', fontWeight: 400, fontSize: '0.95rem', lineHeight: 1.5 }}>
                 One-time plant care at your doorstep. Want regular visits? <a href="/book/monthly" style={{ color: 'var(--forest)', fontWeight: 700 }}>Build a monthly plan</a>.
               </p>
+              {prefill && (
+                <div style={{ ...noticeStyle('ok'), display: 'inline-block', marginTop: 14 }}>
+                  We filled in the details from your WhatsApp request. Please check them.
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

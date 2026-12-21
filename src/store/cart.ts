@@ -44,6 +44,9 @@ export interface CartItem {
     auto_renew?: boolean;
     preferred_gardener_id?: number;
     coupon_code?: string;
+    // Set when the visit was started from a WhatsApp cart handoff; marked
+    // booked on the server once the cart checks out.
+    handoff_id?: number;
   };
 }
 

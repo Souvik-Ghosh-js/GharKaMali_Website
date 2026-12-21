@@ -11,6 +11,8 @@ import { sanitize } from '@/lib/validators';
 import StateSelect from '@/components/StateSelect';
 import { useAuth } from '@/store/auth';
 import { useLocation } from '@/store/location';
+import { useHandoffs, useVisibleHandoffs, handoffIdsForCart } from '@/store/handoffs';
+import HandoffSection from '@/components/HandoffSection';
 import dynamic from 'next/dynamic';
 const AddressPicker = dynamic(() => import('./AddressPicker'), { ssr: false });
 
@@ -77,6 +79,10 @@ export default function CartDrawer() {
   const [savedLocs, setSavedLocs] = useState<any[]>([]);
   const [selectedLocId, setSelectedLocId] = useState<number | null>(null);
   const [useSaved, setUseSaved] = useState(false);
+
+  // Services / plans / unavailable products added on WhatsApp (own section).
+  const handoffs = useVisibleHandoffs();
+  const handoffCount = handoffs.filter(h => h.kind !== 'product').length;
 
   // Drop expired service visits the moment the drawer opens, with an
   // explanation — a past-dated visit can never check out.
@@ -361,6 +367,8 @@ export default function CartDrawer() {
       }
 
       setStep('success');
+      // Anything in this cart that came from WhatsApp is now booked.
+      useHandoffs.getState().markBooked(handoffIdsForCart(items));
       clearCart();
     } catch (err: any) {
       console.error('Checkout Error:', err);
@@ -398,7 +406,7 @@ export default function CartDrawer() {
                 {step === 'cart' ? 'Your Cart' : step === 'address' ? 'Delivery Details' : step === 'processing' ? 'Processing…' : 'Order Placed!'}
               </div>
               <div style={{ fontSize: '0.74rem', color: 'var(--sage)', fontWeight: 600 }}>
-                {step === 'cart' ? `${total} ${total === 1 ? 'item' : 'items'}` : step === 'success' ? 'Payment successful' : ''}
+                {step === 'cart' ? `${total + handoffCount} ${total + handoffCount === 1 ? 'item' : 'items'}` : step === 'success' ? 'Payment successful' : ''}
               </div>
             </div>
           </div>
@@ -413,14 +421,15 @@ export default function CartDrawer() {
         {step === 'cart' && (
           <>
             <div className="cart-body">
-              {items.length === 0 ? (
+              <HandoffSection items={handoffs} onNavigate={handleClose} />
+              {items.length === 0 ? (handoffs.length > 0 ? null : (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', textAlign: 'center', padding: '40px 24px' }}>
                   <div style={{ width: 80, height: 80, borderRadius: 24, background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--forest)', marginBottom: 20, border: '1px solid var(--border)' }}><IcLeaf /></div>
                   <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.2rem', marginBottom: 8, color: 'var(--forest)' }}>Your cart is empty</div>
                   <p style={{ fontSize: '0.84rem', color: 'var(--sage)', lineHeight: 1.7, marginBottom: 24 }}>Add plants, tools & fertilizers from our garden shop</p>
                   <Link href="/shop" onClick={closeCart} className="btn btn-primary btn-sm">Browse Market <IcArrow /></Link>
                 </div>
-              ) : (
+              )) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {items.map(item => {
                     const Icon = getProductIcon(item.icon, item.type);

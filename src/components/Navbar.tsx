@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/store/auth';
 import { useCart } from '@/store/cart';
+import { useVisibleHandoffs } from '@/store/handoffs';
 import { useQuery } from '@tanstack/react-query';
 import { getNotifications, getShopProducts } from '@/lib/api';
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/appLinks';
@@ -157,7 +158,9 @@ export default function Navbar({ transparent: _transparent = false }: { transpar
 
   const { data: notifs } = useQuery({ queryKey: ['notifs-nav'], queryFn: getNotifications, enabled: isAuthenticated, refetchInterval: 60_000 });
   const unread = ((notifs as any[]) ?? []).filter((n: any) => !n.is_read).length;
-  const cartCount = totalItems();
+  // WhatsApp-added visits / plans wait in the cart drawer too.
+  const handoffCount = useVisibleHandoffs().filter(h => h.kind !== 'product').length;
+  const cartCount = totalItems() + handoffCount;
   const showBg = scrolled && !hubOpen;
   const isLight = _transparent && !scrolled && !hubOpen;
 
