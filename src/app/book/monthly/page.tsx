@@ -20,6 +20,8 @@ import Navbar from '@/components/Navbar';
 import StateSelect from '@/components/StateSelect';
 import Spinner from '@/components/Spinner';
 import WalletPayToggle from '@/components/WalletPayToggle';
+import { PlantCountHelp, VisitDurationNote, AvailabilityNotice, useVisitDurationTable } from '@/components/BookingNotes';
+import { timeOptionsFor, fmtTime12, STANDARD_VISIT_TIMES } from '@/lib/visitDuration';
 import { useAuth } from '@/store/auth';
 import { useLocation } from '@/store/location';
 import { getMonthlyOptions, quoteMonthlyPlan, subscribeMonthlyPlan, MonthlyOptions, MonthlyQuote, DateOverrides } from '@/lib/api';
@@ -34,6 +36,9 @@ const WEEKDAYS = [
   { key: 'thu', label: 'Thu' }, { key: 'fri', label: 'Fri' }, { key: 'sat', label: 'Sat' }, { key: 'sun', label: 'Sun' },
 ];
 const isWeekendKey = (k: string) => k === 'sat' || k === 'sun';
+const WEEKDAY_FULL: Record<string, string> = {
+  mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
+};
 
 const inr = (n: number) => Number(n ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const fmtDate = (iso: string) => {
@@ -82,6 +87,8 @@ export default function MonthlyBookPage() {
   const [plants, setPlants] = useState<number>(0);
   const [visits, setVisits] = useState<number>(0);
   const [weekdays, setWeekdays] = useState<string[]>([]);
+  // Visit start time 'HH:MM' ('' = not picked yet) — required before checkout.
+  const [preferredTime, setPreferredTime] = useState<string>('');
   const tomorrow = useMemo(() => {
     const d = new Date(); d.setDate(d.getDate() + 1);
     return d.toISOString().split('T')[0];
@@ -113,6 +120,8 @@ export default function MonthlyBookPage() {
     if (!p) return;
     setPrefill(p);
     setAddrFields(f => ({ ...f, ...prefillAddrPatch(p) }));
+    // Checked against the tier's time options below (dropped if not offered).
+    if (p.time && STANDARD_VISIT_TIMES.includes(p.time)) setPreferredTime(p.time);
   }, []);
 
   useEffect(() => { if (globalZone && !zone) setZone(globalZone); }, [globalZone, zone]);
@@ -174,14 +183,33 @@ export default function MonthlyBookPage() {
   const locationKey = `${zone?.id ?? ''}|${hasCoords ? `${addr.lat},${addr.lng}` : ''}`;
   const overridesKey = JSON.stringify(dateOverrides);
 
+  // ── Visit time: the latest quote's time_options for this tier; before the
+  // first quote (or from an older backend) the standard starts whose visit
+  // still ends by 6 PM.
+  const durationTable = useVisitDurationTable();
+  const [serverTimes, setServerTimes] = useState<{ plants: number; slots: string[] } | null>(null);
+  const timeOptions = useMemo(
+    () => (serverTimes && serverTimes.plants === plants && serverTimes.slots.length
+      ? serverTimes.slots
+      : timeOptionsFor(plants || 1, durationTable)),
+    [serverTimes, plants, durationTable],
+  );
+  // Only an offered time is ever sent (anything else is a 400).
+  const timeForQuote = preferredTime && timeOptions.includes(preferredTime) ? preferredTime : '';
+  // A time the new tier doesn't offer is cleared — the customer picks again.
+  useEffect(() => {
+    if (preferredTime && !timeOptions.includes(preferredTime)) setPreferredTime('');
+  }, [preferredTime, timeOptions]);
+
   // ── Quote: the server computes dates, surcharge, GST and total ─────────────
   const weekdayKey = weekdays.join(',');
-  const quoteKey = ['monthly-quote', plants, visits, weekdayKey, startDate, coupon, locationKey, overridesKey];
+  const quoteKey = ['monthly-quote', plants, visits, weekdayKey, startDate, coupon, locationKey, overridesKey, timeForQuote];
   const { data: quote, isFetching: quoting, error: quoteError } = useQuery<MonthlyQuote>({
     queryKey: quoteKey,
     queryFn: () => quoteMonthlyPlan({
       plants, visits, weekdays, start_date: startDate,
       ...(coupon ? { coupon_code: coupon } : {}),
+      ...(timeForQuote ? { preferred_time: timeForQuote } : {}),
       ...location,
       ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
     }),
@@ -197,7 +225,24 @@ export default function MonthlyBookPage() {
   // that fails WITH a coupon usually means the coupon just became invalid —
   // drop it and re-quote clean instead of blocking checkout.
   useEffect(() => {
+    if (quote && Array.isArray(quote.time_options)) {
+      setServerTimes({ plants: quote.plants, slots: quote.time_options.filter(t => /^\d{2}:\d{2}$/.test(t)) });
+    }
+  }, [quote]);
+
+  useEffect(() => {
     if (!quoteError) return;
+    // The server refused the visit time (its options differ from ours) —
+    // clear it so the customer picks one of the offered times.
+    const msg: string = (quoteError as any)?.message || '';
+    if (timeForQuote && (quoteError as any)?.status === 400 && /time/i.test(msg)) {
+      // "Please pick one of these visit times: 09:00, 10:00, …" → offer exactly those.
+      const listed = msg.match(/\b\d{2}:\d{2}\b/g);
+      if (listed?.length) setServerTimes({ plants, slots: listed });
+      toast.error(msg || 'Please pick another visit time');
+      setPreferredTime('');
+      return;
+    }
     if (Object.keys(dateOverrides).length) {
       toast.error((quoteError as any)?.message || 'Those dates can’t be used — showing your regular schedule');
       setDateOverrides({});
@@ -245,7 +290,7 @@ export default function MonthlyBookPage() {
     if (!selectionValid) { setCouponMsg('Complete your plan selection first'); return; }
     setCouponLoading(true); setCouponMsg('');
     try {
-      await quoteMonthlyPlan({ plants, visits, weekdays, start_date: startDate, coupon_code: code });
+      await quoteMonthlyPlan({ plants, visits, weekdays, start_date: startDate, coupon_code: code, ...(timeForQuote ? { preferred_time: timeForQuote } : {}) });
       setCoupon(code);
       toast.success(`Coupon ${code} applied`);
     } catch (e: any) {
@@ -259,6 +304,7 @@ export default function MonthlyBookPage() {
   // ── Checkout: subscribe (pending) → Razorpay → backend activates ───────────
   const handlePay = async () => {
     if (!quote) return;
+    if (!timeForQuote) { toast.error('Please pick a visit time'); setActiveStep(1); return; }
     if (!allAvailable) {
       if (!availabilityChecked) { toast.error('Pin your service location to check gardener availability'); setPickerOpen(true); }
       else { toast.error('Pick an available date for each visit first'); availabilityRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
@@ -287,6 +333,7 @@ export default function MonthlyBookPage() {
         plants, visits, weekdays, start_date: startDate,
         ...(coupon ? { coupon_code: coupon } : {}),
         ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
+        preferred_time: timeForQuote,
         geofence_id: zone?.id ?? null,
         service_address: fullAddress,
         service_latitude: addr.lat,
@@ -320,6 +367,16 @@ export default function MonthlyBookPage() {
       toast.error(e?.message || 'Could not set up your plan. Please try again.');
     }
   };
+
+  // "Every Wednesday at 10:00 AM" (weekly / twice-a-week plans); 2- and 3-visit
+  // plans don't visit every week, so they read "On Wednesdays at 10:00 AM".
+  const scheduleText = (() => {
+    const days = (quote?.weekdays?.length ? quote.weekdays : weekdays).map(w => WEEKDAY_FULL[w] ?? w);
+    if (!days.length) return '';
+    const t = quote?.preferred_time || timeForQuote;
+    const at = t ? ` at ${fmtTime12(t)}` : '';
+    return visits >= 4 ? `Every ${days.join(' & ')}${at}` : `On ${days.map(d => `${d}s`).join(' & ')}${at}`;
+  })();
 
   const chip = (sel: boolean): CSSProperties => ({
     padding: '10px 16px', borderRadius: 99, border: `2px solid ${sel ? 'var(--forest)' : 'var(--border)'}`,
@@ -389,6 +446,10 @@ export default function MonthlyBookPage() {
                             );
                           })}
                         </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: -16, marginBottom: 24 }}>
+                          <VisitDurationNote plants={plants} />
+                          <PlantCountHelp />
+                        </div>
                         <button onClick={() => setActiveStep(1)} disabled={!tier} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px', borderRadius: 10, fontWeight: 500, fontSize: '0.85rem' }}>
                           Next: Visits &amp; Schedule
                         </button>
@@ -445,7 +506,20 @@ export default function MonthlyBookPage() {
                           </div>
                         ) : <div style={{ marginBottom: 24 }} />}
 
-                        <label style={{ display: 'block', fontWeight: 800, marginBottom: 12, fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--sage)' }}>3. Start from</label>
+                        <label style={{ display: 'block', fontWeight: 800, marginBottom: 12, fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--sage)' }}>3. Visit time</label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                          {timeOptions.map(t => (
+                            <button key={t} type="button" onClick={() => setPreferredTime(t)} aria-pressed={preferredTime === t} style={chip(preferredTime === t)}>
+                              {fmtTime12(t)}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--sage)', marginBottom: 24 }}>
+                          {preferredTime ? 'Your gardener arrives around this time on each visit.' : 'Pick when your gardener should arrive.'}
+                          {timeOptions.length < STANDARD_VISIT_TIMES.length && ' Later times aren’t offered for this many plants, so the visit ends by 6 PM.'}
+                        </div>
+
+                        <label style={{ display: 'block', fontWeight: 800, marginBottom: 12, fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--sage)' }}>4. Start from</label>
                         <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 10 }} className="no-scrollbar">
                           {Array.from({ length: 21 }).map((_, i) => {
                             const d = new Date(); d.setDate(d.getDate() + i + 1);
@@ -467,7 +541,7 @@ export default function MonthlyBookPage() {
                       </>
                     )}
 
-                    <button onClick={() => setActiveStep(2)} disabled={!selectionValid} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px', borderRadius: 10, fontWeight: 500, fontSize: '0.85rem' }}>
+                    <button onClick={() => setActiveStep(2)} disabled={!selectionValid || !timeForQuote} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px', borderRadius: 10, fontWeight: 500, fontSize: '0.85rem' }}>
                       Next: Review &amp; Pay
                     </button>
                   </motion.div>
@@ -596,6 +670,12 @@ export default function MonthlyBookPage() {
 
                         {/* Price summary — every number comes from the server quote */}
                         <div style={{ background: 'var(--bg-elevated)', borderRadius: 24, padding: 24, marginBottom: 24, opacity: quoting ? 0.6 : 1, transition: 'opacity 0.2s' }}>
+                          {scheduleText && (
+                            <div style={{ marginBottom: 14, paddingBottom: 14, borderBottom: '1px dashed var(--border)' }}>
+                              <div style={{ fontWeight: 800, color: 'var(--forest)', fontSize: '0.95rem' }}>{scheduleText}</div>
+                              <VisitDurationNote plants={quote.plants} range={quote.visit_minutes} style={{ marginTop: 4 }} />
+                            </div>
+                          )}
                           <div style={{ display: 'grid', gap: 12, marginBottom: 16 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                               <span style={{ color: 'var(--sage)', fontWeight: 700, fontSize: '0.9rem' }}>Monthly care · {quote.plants} plants × {quote.visits} visits</span>
@@ -681,9 +761,11 @@ export default function MonthlyBookPage() {
                         </div>
 
                         <WalletPayToggle checked={useWallet} onChange={setUseWallet} total={quote.total} />
+                        <AvailabilityNotice monthly style={{ marginTop: 12 }} />
                         <button onClick={handlePay} disabled={submitting || quoting || !allAvailable} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px 20px', borderRadius: 10, fontSize: '0.9rem', boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600, marginTop: 12 }}>
                           {submitting
                             ? <><Spinner size={16} color="#fff" /> Initiating Payment…</>
+                            : !timeForQuote ? 'Pick a visit time to continue'
                             : !availabilityChecked ? 'Pin your location to check availability'
                             : !allAvailable ? 'Pick available dates to continue'
                             : isAuthenticated ? `Subscribe · ₹${inr(quote.total)}/mo` : `Log In & Subscribe · ₹${inr(quote.total)}/mo`}

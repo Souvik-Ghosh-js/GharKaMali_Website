@@ -19,6 +19,7 @@ import ServiceDetailContent from '@/components/ServiceDetailContent';
 import { cleanPlanDescription } from '@/lib/planHelpers';
 import { payWithRazorpay } from '@/lib/razorpay';
 import WalletPayToggle from '@/components/WalletPayToggle';
+import { PlantCountHelp, VisitDurationNote, AvailabilityNotice } from '@/components/BookingNotes';
 import { v, firstError, sanitize } from '@/lib/validators';
 import { SHOP_ENABLED } from '@/lib/features';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -784,6 +785,10 @@ function BookFlow() {
                         <button type="button" aria-label="More plants" onClick={() => setPlants(form.plant_count + 1)}
                           style={{ width: 48, height: 48, borderRadius: '50%', border: '2px solid var(--forest)', background: 'var(--forest)', color: '#fff', fontSize: '1.5rem', fontWeight: 700, cursor: 'pointer' }}>+</button>
                       </div>
+                      <div style={{ textAlign: 'center', marginTop: -8, marginBottom: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                        <VisitDurationNote plants={form.plant_count} />
+                        <PlantCountHelp style={{ textAlign: 'left', maxWidth: 420 }} />
+                      </div>
 
                       {!customQuote ? (
                         <>
@@ -1034,6 +1039,12 @@ function BookFlow() {
                           <div style={rowStyle}><span style={labelStyle}>Service</span><span style={valueStyle}>{serviceLabel}</span></div>
                           <div style={rowStyle}><span style={labelStyle}>Address</span><span style={{ ...valueStyle, whiteSpace: 'normal', textAlign: 'right', fontSize: '0.85rem' }}>{form.address}</span></div>
                           <div style={rowStyle}><span style={labelStyle}>Slot</span><span style={valueStyle}>{form.scheduled_date ? fmtDate(form.scheduled_date) : '—'} @ {form.scheduled_time}</span></div>
+                          <div>
+                            <VisitDurationNote plants={form.plant_count} />
+                            <div style={{ fontSize: '0.75rem', color: 'var(--sage)', fontWeight: 600, marginTop: 2 }}>
+                              Need more time on the day? Your gardener can add extra time, charged per 5 minutes.
+                            </div>
+                          </div>
                         </div>
 
                         {!quote && quoting && <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--sage)', fontWeight: 600 }}><Spinner size={15} color="var(--sage)" /> Getting your price…</div>}
@@ -1116,6 +1127,7 @@ function BookFlow() {
                         style={{ width: '100%', justifyContent: 'center', padding: '10px 16px', borderRadius: 10, border: '1.2px solid var(--forest)', color: 'var(--forest)', fontWeight: 500, background: '#fff', fontSize: '0.8rem', marginBottom: 12 }}>
                         Add to Cart
                       </button>
+                      <AvailabilityNotice style={{ marginBottom: 12 }} />
                       <button onClick={handleFinish} disabled={submitting || !quote || quoteStale || !!quoteError} className="btn btn-primary"
                         style={{ ...primaryBtn, boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600 }}>
                         {submitting ? <><Spinner size={16} color="#fff" /> Initiating Payment...</> : quote ? `Pay ${inr(quote.total)}` : 'Pay'}

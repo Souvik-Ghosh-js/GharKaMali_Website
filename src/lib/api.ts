@@ -413,6 +413,10 @@ export type MonthlyQuote = {
   period_end?: string;
   // Present when the quote was given a location. checked=false → no location sent.
   availability?: MonthlyAvailability;
+  // Visit start time (Change Request §2.1). Older backends omit these.
+  time_options?: string[];          // allowed 'HH:MM' starts for this tier (visit must end by 6 PM)
+  preferred_time?: string | null;   // echo of the time sent, or null
+  visit_minutes?: { min: number; max: number; over_max: boolean };
 };
 
 // Gardener availability for every planned date (only when a location is sent).
@@ -448,6 +452,7 @@ export const quoteMonthlyPlan = (b: {
   start_date?: string;  // 'YYYY-MM-DD'
   coupon_code?: string;
   date_overrides?: DateOverrides;
+  preferred_time?: string; // 'HH:MM', one of the quote's time_options (else 400)
 } & MonthlyLocation): Promise<MonthlyQuote> =>
   req('/monthly-plans/quote', { method: 'POST', auth: false, body: JSON.stringify(b) });
 
@@ -460,6 +465,7 @@ export const subscribeMonthlyPlan = (b: {
   start_date?: string;
   coupon_code?: string;
   date_overrides?: DateOverrides;
+  preferred_time?: string;
   geofence_id: number | null;
   service_address: string;
   service_latitude: number;
@@ -470,6 +476,16 @@ export const subscribeMonthlyPlan = (b: {
   auto_renew?: boolean;
 }): Promise<{ subscription: any; quote: MonthlyQuote }> =>
   req('/monthly-plans/subscribe', { method: 'POST', body: JSON.stringify(b) });
+
+// ─── VISIT DURATION TABLE (public) ───────────────────────────────────────────
+// GET /visit-durations[?plants=N] → { max_minutes, table, for_plants?, range? }.
+// Pages fall back to the static copy in lib/visitDuration.ts when this fails.
+export const getVisitDurations = (plants?: number): Promise<{
+  max_minutes: number;
+  table: { up_to_plants: number; min_minutes: number; max_minutes: number }[];
+  for_plants?: number;
+  range?: { min: number; max: number; over_max: boolean };
+}> => req(`/visit-durations${plants ? `?plants=${Math.floor(plants)}` : ''}`, { auth: false, timeout: 8000 });
 
 // ─── MONTHLY PLAN RENEWAL (wallet first, autopay as backup) ──────────────────
 export type AutopayView = {
