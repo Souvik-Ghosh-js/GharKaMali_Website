@@ -38,7 +38,8 @@ const Ic = {
 const NAV_ITEMS = [
   { href: '/', label: 'Home', Icon: Ic.Home, color: '#2f6b47' },
   { href: '/plans', label: 'Plans', Icon: Ic.Plans, color: '#123824' },
-  { href: '/services', label: 'Services', Icon: Ic.Book, color: '#5a8f3c' },
+  // Rename the Services page link to show that it also contains FAQs.
+  { href: '/services', label: 'Services & FAQs', Icon: Ic.Book, color: '#5a8f3c' },
   { href: '/book', label: 'Book Visit', Icon: Ic.Cal, color: '#96794f' },
   // Plant Store disabled for now (see SHOP_ENABLED in lib/features).
   ...(SHOP_ENABLED ? [{ href: '/shop', label: 'Plant Store', Icon: Ic.Shop, color: '#2f6b47' }] : []),
