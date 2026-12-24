@@ -6,7 +6,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { ServiceIcon } from '@/components/ServiceDetailContent';
-import type { ServiceDetail } from '@/lib/api';
+import { getFaqs, type ServiceDetail } from '@/lib/api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://gkm.gobt.in/api';
 const SITE = 'https://gharkamali.com';
@@ -55,13 +55,41 @@ async function fetchServices(): Promise<ServiceDetail[]> {
   }
 }
 
+type Faq = { id?: number; question: string; answer: string };
+
+// Load general FAQs from GET /faqs for the services page.
+async function fetchFaqs(): Promise<Faq[]> {
+  try {
+    const faqs = await getFaqs();
+    return Array.isArray(faqs)
+      ? faqs.filter((faq: Faq) => faq?.question && faq?.answer)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 const IcArrow = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>;
 
 export default async function ServicesPage() {
-  const services = await fetchServices();
+  const [services, faqs] = await Promise.all([fetchServices(), fetchFaqs()]);
+  // Include general FAQs in the page's FAQPage structured data.
+  const faqSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map(faq => ({
+      '@type': 'Question',
+      name: faq.question,
+      acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+    })),
+  };
 
   return (
     <>
+      {/* Display general FAQs below the service cards. */}
+      {faqs.length > 0 && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }} />
+      )}
       <Navbar transparent />
 
       {/* Hero */}
@@ -122,6 +150,32 @@ export default async function ServicesPage() {
           )}
         </div>
       </section>
+
+      {faqs.length > 0 && (
+        <section style={{ padding: 'clamp(32px, 5vw, 64px) 0', background: 'var(--bg-card)' }}>
+          <div className="container">
+            <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'clamp(1.7rem, 4vw, 2.4rem)', textAlign: 'center', margin: '0 0 32px', color: 'var(--forest)' }}>
+              Common questions
+            </h2>
+            <div style={{ maxWidth: 800, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {faqs.map((faq, index) => (
+                <details
+                  key={faq.id ?? index}
+                  style={{ background: '#fff', borderRadius: 18, border: '1px solid var(--border)', overflow: 'hidden' }}
+                >
+                  <summary style={{ padding: '22px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, cursor: 'pointer', fontWeight: 800, color: 'var(--forest)', listStyle: 'none' }}>
+                    <span>{faq.question}</span>
+                    <span aria-hidden="true" style={{ color: 'var(--sage)', fontSize: '1.25rem', flexShrink: 0 }}>+</span>
+                  </summary>
+                  <p style={{ margin: 0, padding: '0 24px 24px', color: 'var(--sage)', lineHeight: 1.8, fontWeight: 500 }}>
+                    {faq.answer}
+                  </p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <Footer />
 
