@@ -128,9 +128,13 @@ export default function GreenMakeoverPage() {
             ))}
           </div>
 
+          {/* Route website bookings through the site-visit flow; keep one WhatsApp contact button. */}
           <div className="gmr-hero-actions">
+            <Link href="/book?service=site-visit" className="gmr-btn-primary">
+              Book now · ₹399 <Ic.Arrow />
+            </Link>
             <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="gmr-btn-ghost">
-              <Ic.WA /> Book ₹399 Consultation
+              <Ic.WA /> Chat on WhatsApp
             </a>
           </div>
 
@@ -172,15 +176,25 @@ export default function GreenMakeoverPage() {
             ))}
           </div>
 
+          {/* Explain the supervisor visit and what happens after booking. */}
+          <p style={{ color: 'var(--text-2)', lineHeight: 1.7, margin: '20px 0' }}>
+            A GharKaMali supervisor visits your space, plans the design and gives you a quote. The ₹399 is adjusted in your final setup cost.
+          </p>
+          <ol style={{ color: 'var(--text-2)', lineHeight: 1.8, paddingLeft: 22, margin: '0 0 20px' }}>
+            <li>Book the ₹399 supervisor visit.</li>
+            <li>The supervisor visits, measures, and shares the design and quote.</li>
+            <li>Our team sets up your garden.</li>
+          </ol>
+
           <div className="gmr-zero-risk">
             <Ic.Shield />
             <span>Zero obligation. Pure expert advice. Cost adjustable.</span>
           </div>
 
           <div className="gmr-cta-row">
-            <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="gmr-btn-primary">
-              Book on WhatsApp <Ic.Arrow />
-            </a>
+            <Link href="/book?service=site-visit" className="gmr-btn-primary">
+              Book now · ₹399 <Ic.Arrow />
+            </Link>
           </div>
 
           <div className="gmr-adj-chip gmr-adj-dark">
@@ -242,9 +256,9 @@ export default function GreenMakeoverPage() {
                     <div className="gmr-panel-tag">{sp.tag}</div>
                     <h3 className="gmr-panel-title">{sp.title}</h3>
                     <p className="gmr-panel-desc">{sp.desc}</p>
-                    <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="gmr-panel-btn">
-                      Get a Quote <Ic.Arrow />
-                    </a>
+                    <Link href="/book?service=site-visit" className="gmr-panel-btn">
+                      Book site visit <Ic.Arrow />
+                    </Link>
                   </div>
                 </div>
               ))}
@@ -344,9 +358,9 @@ export default function GreenMakeoverPage() {
                     </li>
                   ))}
                 </ul>
-                <a href={WA_URL} target="_blank" rel="noopener noreferrer" className={`gmr-plan-btn ${plan.accent ? 'gmr-plan-btn-a' : 'gmr-plan-btn-d'}`}>
-                  Get Started <Ic.Arrow />
-                </a>
+                <Link href="/book?service=site-visit" className={`gmr-plan-btn ${plan.accent ? 'gmr-plan-btn-a' : 'gmr-plan-btn-d'}`}>
+                  Book site visit <Ic.Arrow />
+                </Link>
               </div>
             ))}
           </div>
@@ -388,9 +402,9 @@ export default function GreenMakeoverPage() {
             👉 “₹399 Visit – 100% Adjustable”
           </div>
 
-          <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="gmr-cta-wa-btn">
-            <Ic.WA /> Book on WhatsApp
-          </a>
+          <Link href="/book?service=site-visit" className="gmr-cta-wa-btn">
+            Book now · ₹399 <Ic.Arrow />
+          </Link>
         </div>
       </section>
 

@@ -219,8 +219,8 @@ export const checkPincode = (pincode: string, locality?: string): Promise<Pincod
 export const getFaqs = () => req('/faqs', { auth: false });
 
 export const getPreviousGardeners = () => req('/bookings/previous-gardeners');
-export const checkGardenerAvailability = (date: string, opts: { gardenerId?: number; zoneId?: number; lat?: number; lng?: number } = {}) =>
-  req(`/bookings/check-availability${qs({ date, gardener_id: opts.gardenerId, geofence_id: opts.zoneId, lat: opts.lat, lng: opts.lng })}`, { auth: false });
+export const checkGardenerAvailability = (date: string, opts: { gardenerId?: number; zoneId?: number; lat?: number; lng?: number; serviceType?: string } = {}) =>
+  req(`/bookings/check-availability${qs({ date, gardener_id: opts.gardenerId, geofence_id: opts.zoneId, lat: opts.lat, lng: opts.lng, service_type: opts.serviceType })}`, { auth: false });
 
 // 409 SLOT_UNAVAILABLE from POST /bookings, /payments/razorpay/order and
 // /payments/reschedule carries these.
