@@ -1,10 +1,11 @@
 'use client';
 // "Added for you on WhatsApp" — the services, plans and unavailable products a
 // partner put in the customer's cart. Shown at the top of the cart drawer.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import type { CartHandoff } from '@/lib/api';
-import { handoffBookingHref } from '@/lib/handoffs';
+import { useQuery } from '@tanstack/react-query';
+import { getServiceDetails, type CartHandoff, type ServiceDetail } from '@/lib/api';
+import { handoffBookingHref, handoffIsSiteVisit } from '@/lib/handoffs';
 import { useHandoffs } from '@/store/handoffs';
 
 const IcChat = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /></svg>;
@@ -31,11 +32,24 @@ export default function HandoffSection({ items, onNavigate }: { items: CartHando
   const { claim, dismiss } = useHandoffs();
   const [busy, setBusy] = useState<number | null>(null);
 
+  // Which service slugs book a ₹399 site visit (GET /service-details `booking`).
+  const needLookup = items.some(h => h.kind === 'service' && !h.booking);
+  const { data: allServices } = useQuery<ServiceDetail[]>({
+    queryKey: ['service-details-all'],
+    queryFn: () => getServiceDetails(),
+    enabled: needLookup,
+    staleTime: 60 * 60 * 1000,
+  });
+  const siteVisitSlugs = useMemo(
+    () => new Set((Array.isArray(allServices) ? allServices : []).filter(s => s.booking === 'site_visit').map(s => s.slug)),
+    [allServices],
+  );
+
   if (!items.length) return null;
 
   const continueBooking = (h: CartHandoff) => {
     claim(h.id);
-    const href = handoffBookingHref(h);
+    const href = handoffBookingHref(h, siteVisitSlugs);
     onNavigate();
     // The booking pages read their prefill when they mount, so a hop from one
     // booking page to another needs a full load.
@@ -62,7 +76,7 @@ export default function HandoffSection({ items, onNavigate }: { items: CartHando
         return (
           <div key={h.id} style={{ padding: 14, background: 'rgba(3,65,26,0.03)', borderRadius: 16, border: '1px dashed var(--forest-mid)', boxShadow: 'var(--sh-xs)' }}>
             <div style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--earth)', textTransform: 'uppercase', marginBottom: 2 }}>
-              {h.kind === 'service' ? 'Gardener visit' : h.kind === 'plan' ? 'Monthly plan' : 'Shop item'}
+              {h.kind === 'service' ? (handoffIsSiteVisit(h, siteVisitSlugs) ? '₹399 site visit' : 'Gardener visit') : h.kind === 'plan' ? 'Monthly plan' : 'Shop item'}
             </div>
             <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--forest)', lineHeight: 1.3 }}>{title}</div>
             {lines.length > 0 && (

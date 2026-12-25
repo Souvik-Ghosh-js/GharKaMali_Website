@@ -392,6 +392,7 @@ export type MonthlyOptions = {
   weekend_surcharge: number; // ₹ per weekend (Sat/Sun) visit
   gst_rate: number;          // e.g. 0.18
   tiers: MonthlyTier[];
+  min_new_plants?: number;   // smallest plant count a NEW plan can start at (tiers below are hidden)
 };
 export type MonthlyQuote = {
   matrix_version: number;
@@ -474,6 +475,8 @@ export const subscribeMonthlyPlan = (b: {
   city?: string; state?: string; pincode?: string;
   payment_method: 'razorpay' | 'wallet';
   auto_renew?: boolean;
+  // The customer ticked "I understand my visit dates and time are fixed".
+  accept_fixed_schedule?: boolean;
 }): Promise<{ subscription: any; quote: MonthlyQuote }> =>
   req('/monthly-plans/subscribe', { method: 'POST', body: JSON.stringify(b) });
 
@@ -651,6 +654,9 @@ export type ServiceDetail = {
   excludes: string[];
   steps: string[];
   faqs: { q: string; a: string }[];
+  // How this service is booked: a ₹399 supervisor site visit, the one-time
+  // visit flow, or the monthly planner. Older backends may omit it.
+  booking?: 'site_visit' | 'one_time' | 'monthly';
 };
 export const getServiceDetails = (slug?: string) =>
   req(`/service-details${slug ? `?slug=${slug}` : ''}`, { auth: false });
@@ -659,6 +665,8 @@ export const getServiceDetails = (slug?: string) =>
 export const getNotifications = () => req('/notifications');
 export const markRead = (id: number) => req(`/notifications/${id}/read`, { method: 'PUT' });
 export const markAllRead = () => req('/notifications/read-all', { method: 'PUT' });
+// Hides every notification older than now for this customer (per-user clear time).
+export const clearNotifications = () => req('/notifications', { method: 'DELETE' });
 
 // ─── COMPLAINTS ───────────────────────────────────────────────────────────────
 // type is required (not optional), no "subject" field in swagger
@@ -896,6 +904,8 @@ export type CartHandoff = {
   // kind = service (service_type is a /book?service= slug)
   service_type?: string;
   service_label?: string;
+  // 'site_visit' → continue in the ₹399 site-visit flow, not the plant slab.
+  booking?: 'site_visit' | 'one_time' | 'monthly' | null;
   plant_count?: number | null;
   preferred_date?: string | null;   // 'YYYY-MM-DD'
   preferred_time?: string | null;

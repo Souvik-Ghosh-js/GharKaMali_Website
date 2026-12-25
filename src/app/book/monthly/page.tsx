@@ -20,7 +20,7 @@ import Navbar from '@/components/Navbar';
 import StateSelect from '@/components/StateSelect';
 import Spinner from '@/components/Spinner';
 import WalletPayToggle from '@/components/WalletPayToggle';
-import { PlantCountHelp, VisitDurationNote, AvailabilityNotice, useVisitDurationTable } from '@/components/BookingNotes';
+import { PlantCountHelp, VisitDurationNote, AvailabilityNotice, FixedScheduleNotice, useVisitDurationTable } from '@/components/BookingNotes';
 import { timeOptionsFor, fmtTime12, STANDARD_VISIT_TIMES } from '@/lib/visitDuration';
 import { useAuth } from '@/store/auth';
 import { useLocation } from '@/store/location';
@@ -89,6 +89,8 @@ export default function MonthlyBookPage() {
   const [weekdays, setWeekdays] = useState<string[]>([]);
   // Visit start time 'HH:MM' ('' = not picked yet) — required before checkout.
   const [preferredTime, setPreferredTime] = useState<string>('');
+  // Required tick on the review step: "I understand my visit dates and time are fixed".
+  const [acceptFixed, setAcceptFixed] = useState(false);
   const tomorrow = useMemo(() => {
     const d = new Date(); d.setDate(d.getDate() + 1);
     return d.toISOString().split('T')[0];
@@ -140,6 +142,8 @@ export default function MonthlyBookPage() {
     retry: 1,
   });
   const tiers = options?.tiers ?? [];
+  // Smallest size a new plan can start at (backend hides smaller tiers).
+  const minNewPlants = Number(options?.min_new_plants) > 0 ? Number(options?.min_new_plants) : 15;
   const tier = tiers.find(t => t.plants === plants);
 
   // Prefilled plant count → the smallest tier that covers it (none if too many).
@@ -305,6 +309,7 @@ export default function MonthlyBookPage() {
   const handlePay = async () => {
     if (!quote) return;
     if (!timeForQuote) { toast.error('Please pick a visit time'); setActiveStep(1); return; }
+    if (!acceptFixed) { toast.error('Please confirm that your visit dates and time are fixed'); return; }
     if (!allAvailable) {
       if (!availabilityChecked) { toast.error('Pin your service location to check gardener availability'); setPickerOpen(true); }
       else { toast.error('Pick an available date for each visit first'); availabilityRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
@@ -341,12 +346,15 @@ export default function MonthlyBookPage() {
         flat_no: addrFields.roomNo, building: addrFields.building, area: addrFields.area,
         city: addrFields.city, state: addrFields.state, pincode: addrFields.pincode,
         payment_method: 'razorpay',
+        accept_fixed_schedule: true,
       });
       const pay = await payWithRazorpay({ type: 'subscription', subscription_id: res.subscription.id, use_wallet: useWallet });
       if (pay.ok) {
         if (prefill?.handoffId) useHandoffs.getState().markBooked([prefill.handoffId]);
         toast.success('Monthly plan activated!');
-        router.push('/subscriptions');
+        // The subscriptions page shows this plan's fixed visit schedule.
+        qc.invalidateQueries({ queryKey: ['subscriptions'] });
+        router.push(`/subscriptions?new=${res.subscription.id}`);
       } else {
         // On cancel/failure the backend has voided the unpaid subscription.
         toast(pay.cancelled ? 'Payment cancelled — plan not placed.' : (pay.message || 'Payment failed'), { icon: '⚠️' });
@@ -449,6 +457,10 @@ export default function MonthlyBookPage() {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: -16, marginBottom: 24 }}>
                           <VisitDurationNote plants={plants} />
                           <PlantCountHelp />
+                          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--sage)' }}>
+                            Fewer than {minNewPlants} plants?{' '}
+                            <a href="/book" style={{ color: 'var(--forest)', fontWeight: 800 }}>Book a one-time visit instead.</a>
+                          </div>
                         </div>
                         <button onClick={() => setActiveStep(1)} disabled={!tier} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '12px 20px', borderRadius: 10, fontWeight: 500, fontSize: '0.85rem' }}>
                           Next: Visits &amp; Schedule
@@ -518,6 +530,7 @@ export default function MonthlyBookPage() {
                           {preferredTime ? 'Your gardener arrives around this time on each visit.' : 'Pick when your gardener should arrive.'}
                           {timeOptions.length < STANDARD_VISIT_TIMES.length && ' Later times aren’t offered for this many plants, so the visit ends by 6 PM.'}
                         </div>
+                        <FixedScheduleNotice style={{ marginTop: -8, marginBottom: 24 }} />
 
                         <label style={{ display: 'block', fontWeight: 800, marginBottom: 12, fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--sage)' }}>4. Start from</label>
                         <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 10 }} className="no-scrollbar">
@@ -762,12 +775,20 @@ export default function MonthlyBookPage() {
 
                         <WalletPayToggle checked={useWallet} onChange={setUseWallet} total={quote.total} />
                         <AvailabilityNotice monthly style={{ marginTop: 12 }} />
-                        <button onClick={handlePay} disabled={submitting || quoting || !allAvailable} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px 20px', borderRadius: 10, fontSize: '0.9rem', boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600, marginTop: 12 }}>
+                        <FixedScheduleNotice style={{ marginTop: 12 }}>
+                          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, cursor: 'pointer', fontWeight: 800 }}>
+                            <input type="checkbox" checked={acceptFixed} onChange={e => setAcceptFixed(e.target.checked)} required
+                              style={{ width: 18, height: 18, marginTop: 1, accentColor: 'var(--forest)', flexShrink: 0, cursor: 'pointer' }} />
+                            <span>I understand my visit dates and time are fixed</span>
+                          </label>
+                        </FixedScheduleNotice>
+                        <button onClick={handlePay} disabled={submitting || quoting || !allAvailable || !acceptFixed} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px 20px', borderRadius: 10, fontSize: '0.9rem', boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600, marginTop: 12 }}>
                           {submitting
                             ? <><Spinner size={16} color="#fff" /> Initiating Payment…</>
                             : !timeForQuote ? 'Pick a visit time to continue'
                             : !availabilityChecked ? 'Pin your location to check availability'
                             : !allAvailable ? 'Pick available dates to continue'
+                            : !acceptFixed ? 'Tick the fixed-schedule box to continue'
                             : isAuthenticated ? `Subscribe · ₹${inr(quote.total)}/mo` : `Log In & Subscribe · ₹${inr(quote.total)}/mo`}
                         </button>
                         <p style={{ textAlign: 'center', marginTop: 12, fontSize: '0.76rem', color: 'var(--sage)', fontWeight: 600, lineHeight: 1.5 }}>

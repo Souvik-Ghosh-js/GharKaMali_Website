@@ -2,7 +2,7 @@
 // Small notices shared by the one-time (/book) and monthly (/book/monthly)
 // booking pages (Tech Team Change Request §2): how to count plants, how long a
 // visit takes, and the "be at home" availability policy.
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getVisitDurations } from '@/lib/api';
 import {
@@ -75,6 +75,28 @@ export function AvailabilityNotice({ monthly = false, style }: { monthly?: boole
       <span>
         <strong style={{ display: 'block', color: '#5c4500', marginBottom: 2 }}>Your availability</strong>
         Please be at home on the {monthly ? 'dates and time' : 'date and time'} you choose. If you&apos;re not available when your gardener arrives, GharKaMali is not responsible for the missed visit.
+      </span>
+    </div>
+  );
+}
+
+// Monthly plans: visit dates and time are fixed once paid (22 Dec change list §6).
+// Exact customer wording — keep it identical everywhere it is shown.
+export const FIXED_SCHEDULE_TEXT =
+  'Your visit dates and time are fixed for this plan. Once you pay, they can’t be changed or moved. Please choose days when someone will be home. If a visit is missed because no one is home, it isn’t carried over.';
+
+export function FixedScheduleNotice({ style, children }: { style?: CSSProperties; children?: ReactNode }) {
+  return (
+    <div role="note" style={{
+      display: 'flex', gap: 10, alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12,
+      background: 'rgba(3,65,26,0.06)', border: '1.5px solid var(--forest-mid)', color: 'var(--forest)',
+      fontSize: '0.84rem', fontWeight: 600, lineHeight: 1.5, ...style,
+    }}>
+      <span aria-hidden style={{ fontSize: '1rem', lineHeight: 1.3 }}>📅</span>
+      <span style={{ flex: 1 }}>
+        <strong style={{ display: 'block', marginBottom: 2 }}>Fixed schedule</strong>
+        {FIXED_SCHEDULE_TEXT}
+        {children}
       </span>
     </div>
   );

@@ -252,7 +252,11 @@ export default function BookingDetailPage() {
   );
 
   const canCancel = ['pending', 'assigned'].includes(status);
-  const canReschedule = ['pending', 'assigned'].includes(status);
+  // Monthly plan visits are on fixed dates (backend sends reschedulable: false).
+  // Older responses without the field: treat plan visits as fixed, others as movable.
+  const reschedulable = typeof booking.reschedulable === 'boolean' ? booking.reschedulable : !booking.subscription_id;
+  const canReschedule = ['pending', 'assigned'].includes(status) && reschedulable;
+  const fixedPlanVisit = ['pending', 'assigned'].includes(status) && !reschedulable;
   const canRate = status === 'completed' && !booking.rating;
   const gardenerNotes = gardenerNotesOf(booking);
   // 'Booked via cart' is the placeholder CartDrawer sends when the customer typed nothing.
@@ -636,6 +640,11 @@ export default function BookingDetailPage() {
                   📅 Reschedule
                 </button>
               )}
+              {fixedPlanVisit && (
+                <div style={{ padding: '12px 16px', borderRadius: 14, background: 'rgba(3,65,26,0.05)', border: '1px solid var(--border)', color: 'var(--forest)', fontSize: '0.85rem', fontWeight: 700, textAlign: 'center' }}>
+                  📅 Plan visits are on fixed dates
+                </div>
+              )}
               {canCancel && (
                 <button onClick={() => setShowCancel(true)}
                   style={{ width: '100%', padding: '12px', borderRadius: 99, background: 'rgba(220,38,38,0.06)', color: 'var(--err)', border: '1.5px solid rgba(220,38,38,0.15)', fontFamily: 'var(--font-body)', fontWeight: 600, fontSize: '0.875rem', cursor: 'pointer', transition: 'all 0.2s' }}
@@ -723,7 +732,7 @@ export default function BookingDetailPage() {
       )}
 
       {/* Reschedule modal */}
-      {showReschedule && (
+      {showReschedule && reschedulable && (
         <div className="modal-bg" onClick={() => setShowReschedule(false)}>
           <div className="modal-box" onClick={e => e.stopPropagation()}>
             <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.5rem', marginBottom: 8 }}>Reschedule Visit</h2>

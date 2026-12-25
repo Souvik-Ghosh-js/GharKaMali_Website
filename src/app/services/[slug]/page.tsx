@@ -76,6 +76,14 @@ export default async function ServiceDetailPage({ params }: { params: { slug: st
   const svc = await fetchService(params.slug);
   if (!svc) notFound();
 
+  // GET /service-details says how each service is booked: project work needs a
+  // ₹399 supervisor site visit first; monthly care goes to the planner.
+  const isSiteVisit = svc.booking === 'site_visit';
+  const bookHref = isSiteVisit
+    ? `/book?service=site-visit${svc.slug === 'site-visit' ? '' : `&for=${encodeURIComponent(svc.slug)}`}`
+    : svc.booking === 'monthly' ? '/book/monthly' : '/book';
+  const bookLabel = isSiteVisit ? 'Book a ₹399 site visit' : `Book ${svc.name}`;
+
   // FAQ rich-result schema (same pattern as the booking page's FAQPage schema).
   const faqSchema = {
     '@context': 'https://schema.org',
@@ -124,8 +132,8 @@ export default async function ServiceDetailPage({ params }: { params: { slug: st
 
             {/* CTA */}
             <div style={{ marginTop: 32, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <Link href="/book" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--forest)', color: '#fff', padding: '13px 24px', borderRadius: 12, fontWeight: 800, textDecoration: 'none', fontSize: '0.9rem' }}>
-                Book {svc.name} <IcArrow />
+              <Link href={bookHref} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--forest)', color: '#fff', padding: '13px 24px', borderRadius: 12, fontWeight: 800, textDecoration: 'none', fontSize: '0.9rem' }}>
+                {bookLabel} <IcArrow />
               </Link>
               <Link href="/plans" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--bg-elevated)', color: 'var(--forest)', padding: '13px 24px', borderRadius: 12, fontWeight: 700, textDecoration: 'none', fontSize: '0.9rem', border: '1.5px solid var(--border-mid)' }}>
                 View Plans

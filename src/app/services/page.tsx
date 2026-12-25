@@ -133,7 +133,14 @@ export default async function ServicesPage() {
                     <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(3,65,26,0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--forest)', flexShrink: 0 }}>
                       <ServiceIcon slug={s.slug} />
                     </div>
-                    <h2 style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--forest)', margin: 0, lineHeight: 1.3, letterSpacing: '-0.01em' }}>{s.name}</h2>
+                    <div style={{ minWidth: 0 }}>
+                      <h2 style={{ fontSize: '1.02rem', fontWeight: 800, color: 'var(--forest)', margin: 0, lineHeight: 1.3, letterSpacing: '-0.01em' }}>{s.name}</h2>
+                      {s.booking === 'site_visit' && (
+                        <span style={{ display: 'inline-block', marginTop: 6, padding: '3px 9px', borderRadius: 999, background: 'rgba(3,65,26,0.08)', color: 'var(--forest)', fontSize: '0.68rem', fontWeight: 800, letterSpacing: '0.02em' }}>
+                          ₹399 site visit
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-2)', fontWeight: 500, lineHeight: 1.6, margin: '0 0 16px', flex: 1 }}>{s.overview}</p>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>

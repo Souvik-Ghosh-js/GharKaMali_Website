@@ -11,6 +11,7 @@ import { getMySubscriptions, cancelSubscription, pauseSubscription, resumeSubscr
 import { payWithRazorpay } from '@/lib/razorpay';
 import WalletPayToggle from '@/components/WalletPayToggle';
 import RenewalPanel from '@/components/RenewalPanel';
+import FixedVisitSchedule, { isFixedSchedulePlan, fixedVisitDates } from '@/components/FixedVisitSchedule';
 
 const IcPause = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>;
 const IcPlay  = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>;
@@ -52,6 +53,12 @@ export default function SubscriptionsPage() {
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [viewingDetails, setViewingDetails] = useState<any>(null);
+  // ?new=<id> — the monthly planner lands here right after a successful payment.
+  const [newSubId, setNewSubId] = useState<number>(0);
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get('new') || '';
+    if (/^\d{1,10}$/.test(raw)) setNewSubId(Number(raw));
+  }, []);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace('/login?redirect=/subscriptions');
@@ -64,6 +71,15 @@ export default function SubscriptionsPage() {
   });
 
   const subs: any[] = Array.isArray(data) ? data : ((data as any)?.items ?? []);
+  const newSub = newSubId ? subs.find(s => Number(s.id) === newSubId) : null;
+  // Visits are created when the payment activates the plan; poll briefly until they show.
+  const [polls, setPolls] = useState(0);
+  const newSubWaiting = !!newSub && isFixedSchedulePlan(newSub) && fixedVisitDates(newSub).length === 0 && polls < 5;
+  useEffect(() => {
+    if (!newSubWaiting) return;
+    const t = setTimeout(() => { setPolls(n => n + 1); qc.invalidateQueries({ queryKey: ['subscriptions'] }); }, 3000);
+    return () => clearTimeout(t);
+  }, [newSubWaiting, data, qc]);
 
   const doAction = async (type: 'pause' | 'resume' | 'cancel', id: number) => {
     setActing(true);
@@ -144,6 +160,26 @@ export default function SubscriptionsPage() {
         </div>
 
         <div className="container" style={{ marginTop: -44, paddingBottom: 80, position: 'relative', zIndex: 10 }}>
+
+          {/* Payment success: the new plan's fixed schedule */}
+          {!sLoad && newSub && (
+            <div className="card" style={{ padding: 'clamp(18px,3vw,28px)', marginBottom: 24, borderRadius: 28, border: '2px solid #86EFAC' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+                <div>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#16A34A', textTransform: 'uppercase', letterSpacing: '0.06em' }}>✓ Payment successful</div>
+                  <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: '1.4rem', color: 'var(--forest)', margin: '4px 0 0' }}>{newSub.plan?.name ?? 'Monthly plan'} is booked</h2>
+                </div>
+                <button type="button" onClick={() => setNewSubId(0)} aria-label="Dismiss" style={{ border: 'none', background: 'var(--bg-elevated)', width: 36, height: 36, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--forest)', flexShrink: 0 }}>
+                  <IcX />
+                </button>
+              </div>
+              {newSubWaiting ? (
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--sage)' }}>Setting up your visit dates…</div>
+              ) : (
+                <FixedVisitSchedule sub={newSub} />
+              )}
+            </div>
+          )}
 
           {/* Loading */}
           {sLoad && (
@@ -497,6 +533,8 @@ export default function SubscriptionsPage() {
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+              <FixedVisitSchedule sub={viewingDetails} style={{ marginBottom: 28 }} />
+
               {/* Scheduled Visits Section */}
               <div style={{ marginBottom: 32 }}>
                 <h4 style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--forest)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>

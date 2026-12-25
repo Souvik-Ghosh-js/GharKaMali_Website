@@ -109,6 +109,10 @@ function BookFlow() {
   // Website Green Makeover site-visit bookings use a dedicated three-step path.
   const serviceParam = params.get('service') || '';
   const isSiteVisit = serviceParam === 'site-visit';
+  // ?for=<service slug> — the service the ₹399 site visit is for (from
+  // /services/<slug> or a WhatsApp handoff). Its name leads the booking notes.
+  const forRaw = params.get('for') || '';
+  const forSlug = isSiteVisit && /^[a-z0-9-]{1,60}$/.test(forRaw) && forRaw !== 'site-visit' ? forRaw : '';
   // ?handoff=<id> — a visit added on WhatsApp; its details prefill the form
   // (validated in readHandoffPrefill) and the handoff is marked booked once paid.
   const [prefill] = useState(() => readHandoffPrefill(params));
@@ -330,6 +334,18 @@ function BookFlow() {
     staleTime: 60 * 60 * 1000,
   });
 
+  // Name of the service the site visit is for; falls back to the slug in words.
+  const { data: forInfo } = useQuery<ServiceDetail>({
+    queryKey: ['service-detail', forSlug],
+    queryFn: () => getServiceDetails(forSlug),
+    enabled: !!forSlug,
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+  const forName = forSlug
+    ? (forInfo?.name || forSlug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '))
+    : '';
+
   // ── Actions ───────────────────────────────────────────────────────────────
   const setPlants = (n: number) => {
     const lo = minPlants;
@@ -402,7 +418,11 @@ function BookFlow() {
     ...(!isSiteVisit && form.vermicompost_kg ? { vermicompost_kg: form.vermicompost_kg } : {}),
     ...(quote?.coupon_code ? { coupon_code: quote.coupon_code } : {}),
     customer_notes: [
-      ...(isSiteVisit ? [`Green Makeover · Site visit`, `Space type: ${spaceType}`] : []),
+      ...(isSiteVisit ? [
+        ...(forName ? [`Service: ${forName}`] : []),
+        `Green Makeover · Site visit`,
+        `Space type: ${spaceType}`,
+      ] : []),
       form.notes.trim(),
     ].filter(Boolean).join('\n') || undefined,
     scheduled_date: form.scheduled_date,
@@ -601,7 +621,9 @@ function BookFlow() {
               <h1 style={{ fontSize: 'clamp(1.8rem, 5vw, 2.5rem)', fontWeight: 700, color: 'var(--forest)', marginBottom: 8, letterSpacing: '-0.02em' }}>Book Your Visit</h1>
               <p style={{ color: 'var(--sage)', fontWeight: 400, fontSize: '0.95rem', lineHeight: 1.5 }}>
                 {isSiteVisit
-                  ? 'Book a Green Makeover supervisor visit for ₹399. The amount is adjusted in your final setup cost.'
+                  ? (forName
+                    ? `Book a ₹399 supervisor site visit for ${forName}. The amount is adjusted in your final setup cost.`
+                    : 'Book a Green Makeover supervisor visit for ₹399. The amount is adjusted in your final setup cost.')
                   : <>One-time plant care at your doorstep. Want regular visits? <a href="/book/monthly" style={{ color: 'var(--forest)', fontWeight: 700 }}>Build a monthly plan</a>.</>}
               </p>
               {prefill && (
@@ -1072,6 +1094,7 @@ function BookFlow() {
                       <div style={{ background: 'var(--bg-elevated)', borderRadius: 24, padding: '24px', display: 'flex', flexDirection: 'column', marginBottom: 24 }}>
                         {isSiteVisit ? (
                           <div style={{ display: 'grid', gap: 14 }}>
+                            {forName && <div style={rowStyle}><span style={labelStyle}>For</span><span style={valueStyle}>{forName}</span></div>}
                             <div style={rowStyle}><span style={labelStyle}>Service</span><span style={valueStyle}>Green Makeover · Site visit</span></div>
                             <div style={rowStyle}><span style={labelStyle}>Space</span><span style={valueStyle}>{spaceType}</span></div>
                             <div style={rowStyle}><span style={labelStyle}>Address</span><span style={{ ...valueStyle, whiteSpace: 'normal', textAlign: 'right', fontSize: '0.85rem' }}>{form.address}</span></div>

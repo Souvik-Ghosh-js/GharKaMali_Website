@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/store/auth';
-import { getNotifications, markRead, markAllRead } from '@/lib/api';
+import { getNotifications, markRead, markAllRead, clearNotifications } from '@/lib/api';
 import { notificationHref, notificationKind, notificationData } from '@/lib/notificationRoute';
 
 export default function NotificationsPage() {
@@ -19,8 +19,27 @@ export default function NotificationsPage() {
   const notifs: any[] = (data as any[]) ?? [];
   const unread = notifs.filter(n => !n.is_read).length;
 
-  const readMut  = useMutation({ mutationFn: (id: number) => markRead(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }) });
-  const allMut   = useMutation({ mutationFn: markAllRead, onSuccess: () => { toast.success('All notifications marked read'); qc.invalidateQueries({ queryKey: ['notifications'] }); } });
+  // The navbar badge reads the same list under its own key ('notifs-nav').
+  const refreshLists = () => {
+    qc.invalidateQueries({ queryKey: ['notifications'] });
+    qc.invalidateQueries({ queryKey: ['notifs-nav'] });
+  };
+  const readMut  = useMutation({ mutationFn: (id: number) => markRead(id), onSuccess: refreshLists });
+  const allMut   = useMutation({ mutationFn: markAllRead, onSuccess: () => { toast.success('All notifications marked read'); refreshLists(); } });
+  // Clear all: the server hides everything older than now for this customer.
+  const clearMut = useMutation({
+    mutationFn: clearNotifications,
+    onSuccess: () => {
+      qc.setQueryData(['notifications'], []);
+      qc.setQueryData(['notifs-nav'], []);
+      refreshLists();
+      toast.success('Notifications cleared');
+    },
+    onError: (e: any) => toast.error(e?.message || 'Could not clear notifications. Please try again.'),
+  });
+  const clearAll = () => {
+    if (window.confirm('Clear all notifications? This can’t be undone.')) clearMut.mutate();
+  };
 
   // Tap: mark read, then open the screen the notification is about (if any).
   const openNotification = (n: any) => {
@@ -59,7 +78,14 @@ export default function NotificationsPage() {
                   {unread > 0 && <span style={{ background:'var(--bg-elevated)', color:'var(--gold-deep)', padding:'6px 16px', borderRadius:99, fontSize:'0.82rem', fontWeight:800, border: '1px solid var(--border-gold)' }}>{unread} new</span>}
                 </div>
               </div>
-              {unread > 0 && <button onClick={() => allMut.mutate()} className="btn btn-outline btn-sm">Mark all as read</button>}
+              {notifs.length > 0 && (
+                <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
+                  {unread > 0 && <button onClick={() => allMut.mutate()} className="btn btn-outline btn-sm">Mark all as read</button>}
+                  <button onClick={clearAll} disabled={clearMut.isPending} className="btn btn-outline btn-sm" style={{ borderColor:'#FCA5A5', color:'#DC2626' }}>
+                    {clearMut.isPending ? 'Clearing…' : 'Clear all'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -76,7 +102,7 @@ export default function NotificationsPage() {
                 <div style={{ color: 'var(--forest)', opacity:0.15, marginBottom:20, display:'flex', justifyContent:'center' }}>
                   <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                 </div>
-                <div style={{ fontWeight:900, fontSize:'1.4rem', marginBottom:10, color: 'var(--forest)', fontFamily: 'var(--font-display)' }}>All caught up!</div>
+                <div style={{ fontWeight:900, fontSize:'1.4rem', marginBottom:10, color: 'var(--forest)', fontFamily: 'var(--font-display)' }}>You’re all caught up.</div>
                 <div style={{ color:'var(--sage)', fontSize:'1rem', fontWeight:500 }}>No notifications yet. We'll keep you updated on your bookings.</div>
               </div>
             ) : notifs.map((n: any, i: number) => {

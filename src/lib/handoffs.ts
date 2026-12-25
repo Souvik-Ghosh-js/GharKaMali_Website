@@ -12,18 +12,30 @@ export const isCustomerUser = (u: { role?: string } | null | undefined): boolean
 export const handoffProductAvailable = (h: CartHandoff): boolean =>
   h.kind === 'product' && !!h.product && !!h.product.is_active && !!h.product.in_stock;
 
+// True when a service handoff must be booked as a ₹399 supervisor site visit:
+// either the handoff says so, or GET /service-details marks its slug that way.
+export function handoffIsSiteVisit(h: CartHandoff, siteVisitSlugs?: ReadonlySet<string>): boolean {
+  if (h.kind !== 'service') return false;
+  if (h.booking) return h.booking === 'site_visit';
+  return !!h.service_type && (h.service_type === 'site-visit' || !!siteVisitSlugs?.has(h.service_type));
+}
+
 // Booking page link for a service or plan handoff, carrying what it can prefill.
-export function handoffBookingHref(h: CartHandoff): string {
+export function handoffBookingHref(h: CartHandoff, siteVisitSlugs?: ReadonlySet<string>): string {
   const q = new URLSearchParams();
   q.set('handoff', String(h.id));
+  const siteVisit = handoffIsSiteVisit(h, siteVisitSlugs);
   const plants = Number(h.plant_count);
-  if (Number.isFinite(plants) && plants > 0) q.set('plants', String(Math.floor(plants)));
+  if (!siteVisit && Number.isFinite(plants) && plants > 0) q.set('plants', String(Math.floor(plants)));
   const a = h.address || {};
   for (const k of ADDRESS_KEYS) if (a[k]) q.set(k, String(a[k]));
   if (h.notes) q.set('notes', String(h.notes).slice(0, 500));
 
   if (h.kind === 'service') {
-    if (h.service_type) q.set('service', h.service_type);
+    if (siteVisit) {
+      q.set('service', 'site-visit');
+      if (h.service_type && h.service_type !== 'site-visit') q.set('for', h.service_type);
+    } else if (h.service_type) q.set('service', h.service_type);
     if (h.preferred_date) q.set('date', h.preferred_date);
     if (h.preferred_time) q.set('time', h.preferred_time);
     return `/book?${q.toString()}`;
