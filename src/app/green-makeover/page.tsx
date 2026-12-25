@@ -130,8 +130,26 @@ export default function GreenMakeoverPage() {
 
           {/* Route website bookings through the site-visit flow; keep one WhatsApp contact button. */}
           <div className="gmr-hero-actions">
-            <Link href="/book?service=site-visit" className="gmr-btn-primary">
-              Book now · ₹399 <Ic.Arrow />
+            <Link
+              href="/book?service=site-visit"
+              className="gmr-book-now-btn"
+              aria-label="Book a Green Makeover site visit for ₹399"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 12,
+                padding: '12px 16px 12px 22px', borderRadius: 12,
+                background: 'linear-gradient(135deg, var(--forest-light), var(--forest))',
+                color: '#fff', fontSize: '1rem', fontWeight: 800,
+                textDecoration: 'none', boxShadow: '0 6px 24px rgba(3,65,26,0.35)',
+              }}
+            >
+              <span>Book now</span>
+              <span style={{
+                padding: '7px 11px', borderRadius: 9,
+                background: 'var(--gold-light)', color: 'var(--forest)',
+                fontSize: '1.05rem', fontWeight: 900, lineHeight: 1,
+                boxShadow: 'inset 0 0 0 1px rgba(3,65,26,0.12)',
+              }}>₹399</span>
+              <Ic.Arrow />
             </Link>
             <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="gmr-btn-ghost">
               <Ic.WA /> Chat on WhatsApp
