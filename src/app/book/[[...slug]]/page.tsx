@@ -39,6 +39,7 @@ const AddressPicker = dynamic(() => import('@/components/AddressPicker'), { ssr:
 
 const TIMES = ['09:00', '10:00', '11:00', '14:00', '15:00', '16:00', '17:00'];
 const STEP = { ADDRESS: 0, SERVICE: 1, PLANTS: 2, ADDONS: 3, SCHEDULE: 4, REVIEW: 5 } as const;
+const SITE_VISIT_SPACES = ['Balcony', 'Terrace', 'Kitchen garden', 'Vertical garden', 'Lawn'];
 
 const inr = (n: number | null | undefined) =>
   `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -105,8 +106,9 @@ function BookFlow() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const planSlugParam = Array.isArray(routeParams?.slug) ? routeParams.slug[0] : undefined;
   const legacyPlanId = params.get('plan') ? parseInt(params.get('plan')!) : 0;
-  // /book?service=plant-pest-control preselects a standalone catalogue service.
+  // Website Green Makeover site-visit bookings use a dedicated three-step path.
   const serviceParam = params.get('service') || '';
+  const isSiteVisit = serviceParam === 'site-visit';
   // ?handoff=<id> — a visit added on WhatsApp; its details prefill the form
   // (validated in readHandoffPrefill) and the handoff is marked booked once paid.
   const [prefill] = useState(() => readHandoffPrefill(params));
@@ -124,7 +126,7 @@ function BookFlow() {
     address: Object.keys(prefillAddrPatch(prefill)).length ? [prefillAddr.roomNo, prefillAddr.building, prefillAddr.area, prefillAddr.city, prefillAddr.state, prefillAddr.pincode].filter(Boolean).join(', ') : '',
     lat: 0, lng: 0,
     plan_id: legacyPlanId,
-    service_type: '' as string,  // '' = one-time plant care (slab); else a catalogue service slug
+    service_type: isSiteVisit ? 'site-visit' : '',  // '' = one-time plant care; otherwise a service slug
     plant_count: prefill?.plants || 0, // else set to the zone default once pricing loads
     scheduled_date: prefill?.date || '',
     scheduled_time: prefill?.time && TIMES.includes(prefill.time) ? prefill.time : '09:00',
@@ -133,6 +135,7 @@ function BookFlow() {
     products: [] as ProductPick[],
     notes: prefill?.notes || '',
   });
+  const [spaceType, setSpaceType] = useState('');
   const [addrFields, setAddrFields] = useState(prefillAddr);
   const [locality, setLocality] = useState('');   // picked when a pincode maps to several zones
   const [couponCode, setCouponCode] = useState<string | null>(null);
@@ -242,7 +245,7 @@ function BookFlow() {
   const { data: quoteRaw, error: quoteErr, isFetching: quoting, refetch: refetchQuote } = useQuery<OneTimeQuote | CustomQuoteAnswer>({
     queryKey: ['one-time-quote', JSON.stringify(debouncedQuoteInput)],
     queryFn: () => quoteOneTime(debouncedQuoteInput),
-    enabled: !!pricing && activeStep >= STEP.PLANTS && serviceChosen && debouncedQuoteInput.plant_count >= minPlants && !customQuote,
+    enabled: !isSiteVisit && !!pricing && activeStep >= STEP.PLANTS && serviceChosen && debouncedQuoteInput.plant_count >= minPlants && !customQuote,
     placeholderData: prev => prev,
     retry: false,
   });
@@ -302,7 +305,10 @@ function BookFlow() {
   useEffect(() => {
     if (!form.scheduled_date || !slotZoneId) { setSlotsLoaded(false); setNoGardenersInZone(false); setBlockedMsg(null); return; }
     setLoadingSlots(true); setSlotsLoaded(false); setNoGardenersInZone(false); setBlockedMsg(null);
-    checkGardenerAvailability(form.scheduled_date, { zoneId: slotZoneId, lat: form.lat || undefined, lng: form.lng || undefined })
+    checkGardenerAvailability(form.scheduled_date, {
+      zoneId: slotZoneId, lat: form.lat || undefined, lng: form.lng || undefined,
+      serviceType: isSiteVisit ? 'site-visit' : undefined,
+    })
       .then((res: any) => {
         const slots: string[] = Array.isArray(res) ? res : (res?.slots ?? res?.available_slots ?? []);
         const blocked = !Array.isArray(res) && res?.blocked === true;
@@ -389,13 +395,16 @@ function BookFlow() {
     flat_no: addrFields.roomNo, building: addrFields.building, area: addrFields.area,
     city: addrFields.city, state: addrFields.state, pincode: addrFields.pincode,
     ...(locality ? { locality } : {}),
-    plant_count: form.plant_count,
-    addons: form.addons,
-    products: form.products.map(p => ({ product_id: p.product_id, quantity: p.quantity })),
-    ...(form.service_type ? { service_type: form.service_type } : {}),
-    vermicompost_kg: form.vermicompost_kg || undefined,
+    ...(!isSiteVisit ? { plant_count: form.plant_count } : {}),
+    addons: isSiteVisit ? [] : form.addons,
+    products: isSiteVisit ? [] : form.products.map(p => ({ product_id: p.product_id, quantity: p.quantity })),
+    ...(isSiteVisit ? { service_type: 'site-visit' } : form.service_type ? { service_type: form.service_type } : {}),
+    ...(!isSiteVisit && form.vermicompost_kg ? { vermicompost_kg: form.vermicompost_kg } : {}),
     ...(quote?.coupon_code ? { coupon_code: quote.coupon_code } : {}),
-    customer_notes: form.notes.trim() || undefined,
+    customer_notes: [
+      ...(isSiteVisit ? [`Green Makeover · Site visit`, `Space type: ${spaceType}`] : []),
+      form.notes.trim(),
+    ].filter(Boolean).join('\n') || undefined,
     scheduled_date: form.scheduled_date,
     scheduled_time: form.scheduled_time,
   });
@@ -455,12 +464,14 @@ function BookFlow() {
   };
 
   const handleFinish = async () => {
-    if (!quote || quoteStale) { toast('Updating your total, one moment…', { icon: '⏳' }); return; }
+    const paymentTotal = isSiteVisit ? 399 : quote?.total;
+    if (paymentTotal == null || (!isSiteVisit && quoteStale)) { toast('Updating your total, one moment…', { icon: '⏳' }); return; }
     if (!form.scheduled_date) { toast.error('Please select a visit date'); setActiveStep(STEP.SCHEDULE); return; }
+    if (isSiteVisit && !spaceType) { toast.error('Please choose your space type'); setActiveStep(STEP.ADDRESS); return; }
     setSubmitting(true);
     let res: any;
     try {
-      res = await createBooking({ ...bookingPayload(), expected_total: quote.total });
+      res = await createBooking({ ...bookingPayload(), expected_total: paymentTotal });
     } catch (e: any) {
       await handleBookingError(e);
       setSubmitting(false);
@@ -506,6 +517,7 @@ function BookFlow() {
   };
 
   const continueFromAddress = () => {
+    if (isSiteVisit && !spaceType) { toast.error('Please choose your space type'); return; }
     if (form.lat === 0 || form.lng === 0) { toast.error('Please pin your service location first'); setPickerOpen(true); return; }
     const err = firstError([
       v.addressLine(addrFields.roomNo, { field: 'flat/room number', min: 1, max: 10 }),
@@ -518,7 +530,7 @@ function BookFlow() {
     if (pinCheck?.ambiguous && !locality) { toast.error('This pincode covers more than one area. Please pick your locality.'); return; }
     if (pinCheck?.mapped && !pinCheck.serviceable && !pinCheck.ambiguous) { toast.error(pinCheck.message || "We don't serve this pincode yet."); return; }
     if (!zone && !pinCheck?.serviceable) { toast.error("We don't serve this address yet. Please choose a supported service area."); return; }
-    setActiveStep(STEP.SERVICE);
+    setActiveStep(isSiteVisit ? STEP.SCHEDULE : STEP.SERVICE);
   };
 
   const pickSlotAlternative = (patch: { date?: string; time?: string }) => {
@@ -588,7 +600,9 @@ function BookFlow() {
             <div style={{ textAlign: 'center', marginBottom: 40, padding: '0 10px' }}>
               <h1 style={{ fontSize: 'clamp(1.8rem, 5vw, 2.5rem)', fontWeight: 700, color: 'var(--forest)', marginBottom: 8, letterSpacing: '-0.02em' }}>Book Your Visit</h1>
               <p style={{ color: 'var(--sage)', fontWeight: 400, fontSize: '0.95rem', lineHeight: 1.5 }}>
-                One-time plant care at your doorstep. Want regular visits? <a href="/book/monthly" style={{ color: 'var(--forest)', fontWeight: 700 }}>Build a monthly plan</a>.
+                {isSiteVisit
+                  ? 'Book a Green Makeover supervisor visit for ₹399. The amount is adjusted in your final setup cost.'
+                  : <>One-time plant care at your doorstep. Want regular visits? <a href="/book/monthly" style={{ color: 'var(--forest)', fontWeight: 700 }}>Build a monthly plan</a>.</>}
               </p>
               {prefill && (
                 <div style={{ ...noticeStyle('ok'), display: 'inline-block', marginTop: 14 }}>
@@ -599,9 +613,9 @@ function BookFlow() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
-              {/* STEP 1: ADDRESS */}
+              {/* Website site-visit flow combines the address and space choice on screen one. */}
               <div style={stepBox(STEP.ADDRESS)}>
-                <StepHeader num={1} title="Service Address" active={activeStep === STEP.ADDRESS} done={activeStep > STEP.ADDRESS} onClick={() => setActiveStep(STEP.ADDRESS)} locked={false} />
+                <StepHeader num={1} title={isSiteVisit ? 'Your space' : 'Service Address'} active={activeStep === STEP.ADDRESS} done={activeStep > STEP.ADDRESS} onClick={() => setActiveStep(STEP.ADDRESS)} locked={false} />
                 <AnimatePresence>
                   {activeStep === STEP.ADDRESS && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={stepBody}>
@@ -674,13 +688,30 @@ function BookFlow() {
                             </div>
                           )}
                         </div>
-                        <button onClick={continueFromAddress} className="btn btn-primary" style={{ ...primaryBtn, marginTop: 12 }}>Continue</button>
+                        {isSiteVisit && (
+                          <div>
+                            <label style={fieldLabel}>WHAT SPACE WOULD YOU LIKE TO TRANSFORM?</label>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 }}>
+                              {SITE_VISIT_SPACES.map(space => (
+                                <button key={space} type="button" aria-pressed={spaceType === space} onClick={() => setSpaceType(space)}
+                                  style={{ padding: '14px 10px', borderRadius: 14, border: `2px solid ${spaceType === space ? 'var(--forest)' : 'var(--border)'}`, background: spaceType === space ? 'rgba(3,65,26,0.06)' : '#fff', color: 'var(--forest)', fontWeight: 700, cursor: 'pointer' }}>
+                                  {space}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        <button onClick={continueFromAddress} className="btn btn-primary" style={{ ...primaryBtn, marginTop: 12 }}>
+                          {isSiteVisit ? 'Continue to date & time' : 'Continue'}
+                        </button>
                       </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
+              {!isSiteVisit && (
+              <>
               {/* STEP 2: SERVICE */}
               <div style={stepBox(STEP.SERVICE)}>
                 <StepHeader num={2} title="Choose Your Service" active={activeStep === STEP.SERVICE} done={activeStep > STEP.SERVICE} onClick={() => setActiveStep(STEP.SERVICE)} locked={activeStep < STEP.SERVICE} />
@@ -953,10 +984,12 @@ function BookFlow() {
                   )}
                 </AnimatePresence>
               </div>
+              </>
+              )}
 
-              {/* STEP 5: SCHEDULE */}
+              {/* Screen two for site visits reuses the standard date and slot picker. */}
               <div style={stepBox(STEP.SCHEDULE)}>
-                <StepHeader num={5} title="Pick an Available Slot" active={activeStep === STEP.SCHEDULE} done={activeStep > STEP.SCHEDULE} onClick={() => setActiveStep(STEP.SCHEDULE)} locked={activeStep < STEP.SCHEDULE} />
+                <StepHeader num={isSiteVisit ? 2 : 5} title={isSiteVisit ? 'Date and time' : 'Pick an Available Slot'} active={activeStep === STEP.SCHEDULE} done={activeStep > STEP.SCHEDULE} onClick={() => setActiveStep(STEP.SCHEDULE)} locked={activeStep < STEP.SCHEDULE} />
                 <AnimatePresence>
                   {activeStep === STEP.SCHEDULE && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={stepBody}>
@@ -1022,19 +1055,40 @@ function BookFlow() {
                           )}
                         </div>
                       </div>
-                      <button onClick={() => setActiveStep(STEP.REVIEW)} disabled={!form.scheduled_date || loadingSlots || noGardenersInZone || !availableSlots.includes(form.scheduled_time)} className="btn btn-primary" style={{ ...primaryBtn, marginTop: 32 }}>Review &amp; Confirm</button>
+                      <button onClick={() => setActiveStep(STEP.REVIEW)} disabled={!form.scheduled_date || loadingSlots || noGardenersInZone || !availableSlots.includes(form.scheduled_time)} className="btn btn-primary" style={{ ...primaryBtn, marginTop: 32 }}>
+                        {isSiteVisit ? 'Continue to payment' : 'Review & Confirm'}
+                      </button>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
-              {/* STEP 6: REVIEW & PAY */}
+              {/* Screen three shows the fixed site-visit payment summary; normal bookings retain their quote review. */}
               <div style={stepBox(STEP.REVIEW)}>
-                <StepHeader num={6} title="Review & Pay" active={activeStep === STEP.REVIEW} done={false} onClick={() => setActiveStep(STEP.REVIEW)} locked={activeStep < STEP.REVIEW} />
+                <StepHeader num={isSiteVisit ? 3 : 6} title={isSiteVisit ? 'Pay ₹399' : 'Review & Pay'} active={activeStep === STEP.REVIEW} done={false} onClick={() => setActiveStep(STEP.REVIEW)} locked={activeStep < STEP.REVIEW} />
                 <AnimatePresence>
                   {activeStep === STEP.REVIEW && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={stepBody}>
                       <div style={{ background: 'var(--bg-elevated)', borderRadius: 24, padding: '24px', display: 'flex', flexDirection: 'column', marginBottom: 24 }}>
+                        {isSiteVisit ? (
+                          <div style={{ display: 'grid', gap: 14 }}>
+                            <div style={rowStyle}><span style={labelStyle}>Service</span><span style={valueStyle}>Green Makeover · Site visit</span></div>
+                            <div style={rowStyle}><span style={labelStyle}>Space</span><span style={valueStyle}>{spaceType}</span></div>
+                            <div style={rowStyle}><span style={labelStyle}>Address</span><span style={{ ...valueStyle, whiteSpace: 'normal', textAlign: 'right', fontSize: '0.85rem' }}>{form.address}</span></div>
+                            <div style={rowStyle}><span style={labelStyle}>Appointment</span><span style={valueStyle}>{form.scheduled_date ? fmtDate(form.scheduled_date) : '—'} @ {form.scheduled_time}</span></div>
+                            <p style={{ margin: '8px 0 0', color: 'var(--text-2)', lineHeight: 1.7 }}>
+                              A GharKaMali supervisor visits your space, plans the design and gives you a quote.
+                            </p>
+                            <p style={{ margin: 0, color: 'var(--forest)', fontWeight: 700, lineHeight: 1.6 }}>
+                              The ₹399 site-visit fee is adjusted in your final setup cost.
+                            </p>
+                            <div style={{ ...rowStyle, borderTop: '1.5px dashed var(--border)', paddingTop: 18, marginTop: 4 }}>
+                              <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--forest)' }}>Amount due</span>
+                              <span style={{ fontWeight: 800, color: 'var(--forest)', fontSize: '1.8rem', fontFamily: 'var(--font-display)' }}>₹399</span>
+                            </div>
+                          </div>
+                        ) : (
+                        <>
                         <div style={{ display: 'grid', gap: 12, marginBottom: 20 }}>
                           <div style={rowStyle}><span style={labelStyle}>Service</span><span style={valueStyle}>{serviceLabel}</span></div>
                           <div style={rowStyle}><span style={labelStyle}>Address</span><span style={{ ...valueStyle, whiteSpace: 'normal', textAlign: 'right', fontSize: '0.85rem' }}>{form.address}</span></div>
@@ -1114,23 +1168,31 @@ function BookFlow() {
                             </div>
                           </div>
                         )}
+                        </>
+                        )}
                       </div>
 
                       <div style={{ marginBottom: 16 }}>
-                        <label style={fieldLabel}>INSTRUCTIONS FOR THE GARDENER (OPTIONAL)</label>
+                        <label style={fieldLabel}>{isSiteVisit ? 'NOTES FOR THE SUPERVISOR (OPTIONAL)' : 'INSTRUCTIONS FOR THE GARDENER (OPTIONAL)'}</label>
                         <textarea value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value.slice(0, 500) }))} rows={2} placeholder="e.g. Ring the bell twice; plants are on the terrace"
                           style={{ ...inputStyle, fontWeight: 500, resize: 'vertical', fontFamily: 'inherit' }} />
                       </div>
 
-                      <WalletPayToggle checked={useWallet} onChange={setUseWallet} total={quote?.total ?? 0} />
-                      <button onClick={handleAddToCart} disabled={!quote || quoteStale} className="btn"
-                        style={{ width: '100%', justifyContent: 'center', padding: '10px 16px', borderRadius: 10, border: '1.2px solid var(--forest)', color: 'var(--forest)', fontWeight: 500, background: '#fff', fontSize: '0.8rem', marginBottom: 12 }}>
-                        Add to Cart
-                      </button>
+                      {!isSiteVisit && (
+                        <>
+                          <WalletPayToggle checked={useWallet} onChange={setUseWallet} total={quote?.total ?? 0} />
+                          <button onClick={handleAddToCart} disabled={!quote || quoteStale} className="btn"
+                            style={{ width: '100%', justifyContent: 'center', padding: '10px 16px', borderRadius: 10, border: '1.2px solid var(--forest)', color: 'var(--forest)', fontWeight: 500, background: '#fff', fontSize: '0.8rem', marginBottom: 12 }}>
+                            Add to Cart
+                          </button>
+                        </>
+                      )}
                       <AvailabilityNotice style={{ marginBottom: 12 }} />
-                      <button onClick={handleFinish} disabled={submitting || !quote || quoteStale || !!quoteError} className="btn btn-primary"
+                      <button onClick={handleFinish} disabled={submitting || (isSiteVisit ? !spaceType : !quote || quoteStale || !!quoteError)} className="btn btn-primary"
                         style={{ ...primaryBtn, boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600 }}>
-                        {submitting ? <><Spinner size={16} color="#fff" /> Initiating Payment...</> : quote ? `Pay ${inr(quote.total)}` : 'Pay'}
+                        {submitting
+                          ? <><Spinner size={16} color="#fff" /> Initiating Payment...</>
+                          : isSiteVisit ? 'Pay ₹399' : quote ? `Pay ${inr(quote.total)}` : 'Pay'}
                       </button>
                       <p style={{ textAlign: 'center', marginTop: 16, fontSize: '0.8rem', color: 'var(--sage)', fontWeight: 700 }}>Your booking is confirmed once payment succeeds.</p>
                     </motion.div>

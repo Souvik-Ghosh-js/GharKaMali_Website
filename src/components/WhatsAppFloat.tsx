@@ -152,6 +152,6 @@ function WhatsAppFloatInner() {
 // The Privé page has its own reserve button.
 export default function WhatsAppFloat() {
   const pathname = usePathname() || '';
-  if (pathname.startsWith('/prive')) return null;
+  if (pathname.startsWith('/prive') || pathname === '/green-makeover') return null;
   return <WhatsAppFloatInner />;
 }
